@@ -38,7 +38,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -61,6 +60,8 @@ import com.example.ui.theme.AlertWarningBg
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
 import com.example.util.CategoryConstants
+import com.example.util.CurrencyUtils
+import kotlin.math.roundToLong
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -74,7 +75,10 @@ fun AddEditTransactionSheet(
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
   var type by remember { mutableStateOf(initialTransaction?.type ?: TransactionType.EXPENSE) }
-  var amountText by remember { mutableStateOf(initialTransaction?.amount?.toString() ?: "") }
+  // Ô nhập chỉ giữ chữ số (VNĐ không có phần lẻ); số định dạng hiển thị bên dưới ô nhập.
+  var amountText by remember {
+    mutableStateOf(initialTransaction?.amount?.roundToLong()?.toString() ?: "")
+  }
   var title by remember { mutableStateOf(initialTransaction?.title ?: "") }
   var selectedCategory by remember {
     mutableStateOf(
@@ -82,18 +86,18 @@ fun AddEditTransactionSheet(
     )
   }
   var selectedPaymentMethod by remember {
-    mutableStateOf(initialTransaction?.paymentMethod ?: "Credit Card")
+    mutableStateOf(initialTransaction?.paymentMethod ?: CategoryConstants.PAYMENT_METHODS.first())
   }
   var note by remember { mutableStateOf(initialTransaction?.note ?: "") }
 
-  // Quick suggestions based on type
+  // Gợi ý tiêu đề nhanh theo loại giao dịch
   val titleSuggestions = if (type == TransactionType.EXPENSE) {
-    listOf("Groceries", "Uber/Taxi", "Coffee", "Restaurant", "Gas", "Pharmacy", "Shopping", "Rent")
+    listOf("Đi chợ", "Grab/Taxi", "Cà phê", "Nhà hàng", "Xăng xe", "Nhà thuốc", "Mua sắm", "Tiền nhà")
   } else {
-    listOf("Salary", "Freelance", "Bonus", "Dividend", "Reimbursement", "Gift")
+    listOf("Lương", "Làm thêm", "Thưởng", "Cổ tức", "Hoàn tiền", "Quà tặng")
   }
 
-  val amountNumber = amountText.toDoubleOrNull() ?: 0.0
+  val amountNumber = CurrencyUtils.parseAmount(amountText) ?: 0.0
   val simulatedAlert = if (type == TransactionType.EXPENSE) {
     onSimulateAlert(selectedCategory, amountNumber)
   } else null
@@ -118,7 +122,7 @@ fun AddEditTransactionSheet(
         verticalAlignment = Alignment.CenterVertically
       ) {
         Text(
-          text = if (initialTransaction == null) "Add Transaction" else "Edit Transaction",
+          text = if (initialTransaction == null) "Thêm giao dịch" else "Sửa giao dịch",
           fontSize = 20.sp,
           fontWeight = FontWeight.Bold,
           color = MaterialTheme.colorScheme.onSurface
@@ -127,7 +131,7 @@ fun AddEditTransactionSheet(
         IconButton(onClick = onDismiss) {
           Icon(
             imageVector = Icons.Default.Close,
-            contentDescription = "Close",
+            contentDescription = "Đóng",
             tint = MaterialTheme.colorScheme.onSurfaceVariant
           )
         }
@@ -135,7 +139,7 @@ fun AddEditTransactionSheet(
 
       Spacer(modifier = Modifier.height(14.dp))
 
-      // Type Selector Tabs (Expense / Income)
+      // Chọn loại: Khoản chi / Khoản thu
       Row(
         modifier = Modifier
           .fillMaxWidth()
@@ -159,7 +163,7 @@ fun AddEditTransactionSheet(
           contentAlignment = Alignment.Center
         ) {
           Text(
-            text = "Expense",
+            text = "Khoản chi",
             fontWeight = FontWeight.Bold,
             color = if (type == TransactionType.EXPENSE) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 14.sp
@@ -182,7 +186,7 @@ fun AddEditTransactionSheet(
           contentAlignment = Alignment.Center
         ) {
           Text(
-            text = "Income",
+            text = "Khoản thu",
             fontWeight = FontWeight.Bold,
             color = if (type == TransactionType.INCOME) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 14.sp
@@ -192,9 +196,9 @@ fun AddEditTransactionSheet(
 
       Spacer(modifier = Modifier.height(16.dp))
 
-      // Amount Input
+      // Ô nhập số tiền
       Text(
-        text = "Amount",
+        text = "Số tiền",
         fontSize = 13.sp,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -205,20 +209,22 @@ fun AddEditTransactionSheet(
       OutlinedTextField(
         value = amountText,
         onValueChange = { input ->
-          if (input.isEmpty() || input.matches(Regex("^\\d*\\.?\\d{0,2}\$"))) {
-            amountText = input
-          }
+          // Chỉ nhận chữ số, tối đa 13 chữ số (nghìn tỷ đồng)
+          amountText = input.filter { it.isDigit() }.trimStart('0').take(13)
         },
-        leadingIcon = {
+        trailingIcon = {
           Text(
-            text = "$",
+            text = CurrencyUtils.SYMBOL,
             fontSize = 24.sp,
             fontWeight = FontWeight.Bold,
             color = if (type == TransactionType.EXPENSE) ExpenseRed else IncomeGreen
           )
         },
-        placeholder = { Text("0.00", fontSize = 24.sp) },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        placeholder = { Text("0", fontSize = 24.sp) },
+        supportingText = {
+          if (amountNumber > 0) Text(CurrencyUtils.formatCurrency(amountNumber))
+        },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         singleLine = true,
         textStyle = androidx.compose.ui.text.TextStyle(
           fontSize = 24.sp,
@@ -231,27 +237,27 @@ fun AddEditTransactionSheet(
           .testTag("amount_input")
       )
 
-      // Quick Amount Presets
+      // Nút cộng nhanh số tiền
       Spacer(modifier = Modifier.height(8.dp))
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
       ) {
-        listOf(10, 25, 50, 100).forEach { preset ->
+        listOf(20_000L, 50_000L, 100_000L, 500_000L).forEach { preset ->
           Box(
             modifier = Modifier
               .weight(1f)
               .clip(RoundedCornerShape(8.dp))
               .background(MaterialTheme.colorScheme.surfaceVariant)
               .clickable {
-                val current = amountText.toDoubleOrNull() ?: 0.0
-                amountText = String.format("%.2f", current + preset)
+                val current = CurrencyUtils.parseAmount(amountText)?.roundToLong() ?: 0L
+                amountText = (current + preset).toString()
               }
               .padding(vertical = 6.dp),
             contentAlignment = Alignment.Center
           ) {
             Text(
-              text = "+$$preset",
+              text = "+" + CurrencyUtils.formatPlain(preset.toDouble()),
               fontSize = 12.sp,
               fontWeight = FontWeight.SemiBold,
               color = MaterialTheme.colorScheme.onSurface
@@ -260,7 +266,7 @@ fun AddEditTransactionSheet(
         }
       }
 
-      // Inline Automated Budget Alert Simulation Warning
+      // Cảnh báo ngân sách dự kiến nếu lưu khoản chi này
       AnimatedVisibility(visible = simulatedAlert != null) {
         simulatedAlert?.let { alert ->
           Spacer(modifier = Modifier.height(12.dp))
@@ -299,9 +305,9 @@ fun AddEditTransactionSheet(
 
       Spacer(modifier = Modifier.height(16.dp))
 
-      // Title & Suggestions
+      // Tiêu đề & gợi ý
       Text(
-        text = "Title / Merchant",
+        text = "Tiêu đề / Nơi chi tiêu",
         fontSize = 13.sp,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -312,7 +318,7 @@ fun AddEditTransactionSheet(
       OutlinedTextField(
         value = title,
         onValueChange = { title = it },
-        placeholder = { Text("e.g. Whole Foods, Monthly Salary") },
+        placeholder = { Text("VD: Đi chợ, Lương tháng") },
         singleLine = true,
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier
@@ -346,9 +352,9 @@ fun AddEditTransactionSheet(
 
       Spacer(modifier = Modifier.height(16.dp))
 
-      // Category Selection Grid
+      // Chọn danh mục
       Text(
-        text = "Category",
+        text = "Danh mục",
         fontSize = 13.sp,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -401,7 +407,7 @@ fun AddEditTransactionSheet(
             }
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-              text = cat.name,
+              text = CategoryConstants.displayName(cat.name),
               fontSize = 12.sp,
               fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
               color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
@@ -412,9 +418,9 @@ fun AddEditTransactionSheet(
 
       Spacer(modifier = Modifier.height(16.dp))
 
-      // Payment Method Selection
+      // Phương thức thanh toán
       Text(
-        text = "Payment Method",
+        text = "Phương thức thanh toán",
         fontSize = 13.sp,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -422,15 +428,18 @@ fun AddEditTransactionSheet(
 
       Spacer(modifier = Modifier.height(8.dp))
 
-      Row(
+      // Hiển thị đủ mọi phương thức (kể cả phương thức cũ của giao dịch đang sửa) để luôn có một lựa chọn được đánh dấu
+      val paymentMethods = (CategoryConstants.PAYMENT_METHODS + listOfNotNull(initialTransaction?.paymentMethod))
+        .distinctBy { it.lowercase() }
+      FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
       ) {
-        CategoryConstants.PAYMENT_METHODS.take(4).forEach { method ->
-          val isSelected = selectedPaymentMethod == method
+        paymentMethods.forEach { method ->
+          val isSelected = selectedPaymentMethod.equals(method, ignoreCase = true)
           Box(
             modifier = Modifier
-              .weight(1f)
               .clip(RoundedCornerShape(10.dp))
               .background(
                 if (isSelected) MaterialTheme.colorScheme.primaryContainer
@@ -442,11 +451,11 @@ fun AddEditTransactionSheet(
                 shape = RoundedCornerShape(10.dp)
               )
               .clickable { selectedPaymentMethod = method }
-              .padding(vertical = 8.dp),
+              .padding(horizontal = 12.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center
           ) {
             Text(
-              text = method,
+              text = CategoryConstants.displayName(method),
               fontSize = 11.sp,
               fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
               color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
@@ -457,9 +466,9 @@ fun AddEditTransactionSheet(
 
       Spacer(modifier = Modifier.height(16.dp))
 
-      // Note (Optional)
+      // Ghi chú (không bắt buộc)
       Text(
-        text = "Note (Optional)",
+        text = "Ghi chú (không bắt buộc)",
         fontSize = 13.sp,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -470,7 +479,7 @@ fun AddEditTransactionSheet(
       OutlinedTextField(
         value = note,
         onValueChange = { note = it },
-        placeholder = { Text("Add an optional memo or detail...") },
+        placeholder = { Text("Thêm ghi chú hoặc chi tiết...") },
         singleLine = false,
         maxLines = 2,
         shape = RoundedCornerShape(12.dp),
@@ -479,8 +488,20 @@ fun AddEditTransactionSheet(
 
       Spacer(modifier = Modifier.height(24.dp))
 
-      // Save Button
+      // Nút lưu: bắt buộc có tiêu đề và số tiền > 0
       val isFormValid = amountNumber > 0 && title.isNotBlank()
+      if (!isFormValid) {
+        Text(
+          text = when {
+            amountNumber <= 0 && title.isBlank() -> "Nhập số tiền và tiêu đề để lưu"
+            amountNumber <= 0 -> "Nhập số tiền lớn hơn 0"
+            else -> "Nhập tiêu đề giao dịch"
+          },
+          fontSize = 12.sp,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.padding(bottom = 8.dp)
+        )
+      }
       Button(
         onClick = {
           if (isFormValid) {
@@ -513,7 +534,7 @@ fun AddEditTransactionSheet(
           .testTag("save_transaction_button")
       ) {
         Text(
-          text = if (initialTransaction == null) "Save Transaction" else "Update Transaction",
+          text = if (initialTransaction == null) "Lưu giao dịch" else "Cập nhật giao dịch",
           fontSize = 16.sp,
           fontWeight = FontWeight.Bold,
           color = Color.White

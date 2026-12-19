@@ -60,13 +60,53 @@ object CategoryConstants {
 
   val ALL_CATEGORIES = EXPENSE_CATEGORIES + INCOME_CATEGORIES
 
+  /** Ngân sách tổng cho cả tháng (khoá lưu trong DB, không dịch). */
+  const val OVERALL = "Overall"
+
+  /**
+   * Khoá danh mục/phương thức được lưu bằng tiếng Anh trong DB và Google Sheet để dữ liệu cũ
+   * vẫn tương thích. Chỉ khi HIỂN THỊ mới dịch sang tiếng Việt qua [displayName].
+   */
   val PAYMENT_METHODS = listOf(
-    "Credit Card",
-    "Debit Card",
     "Cash",
     "Bank Transfer",
-    "Mobile Pay"
+    "Mobile Pay",
+    "Debit Card",
+    "Credit Card"
   )
+
+  private val VI_NAMES = mapOf(
+    OVERALL to "Tổng chi tiêu",
+    "Food & Dining" to "Ăn uống",
+    "Housing & Rent" to "Nhà ở & Thuê nhà",
+    "Shopping" to "Mua sắm",
+    "Transportation" to "Đi lại",
+    "Utilities" to "Điện, nước, Internet",
+    "Entertainment" to "Giải trí",
+    "Healthcare" to "Sức khoẻ",
+    "Personal Care" to "Chăm sóc cá nhân",
+    "Education" to "Giáo dục",
+    "Other" to "Khác",
+    "Salary & Wages" to "Lương",
+    "Freelance" to "Làm thêm",
+    "Investments" to "Đầu tư",
+    "Other Income" to "Thu nhập khác",
+    "General" to "Chung",
+    // Phương thức thanh toán
+    "Credit Card" to "Thẻ tín dụng",
+    "Debit Card" to "Thẻ ghi nợ",
+    "Cash" to "Tiền mặt",
+    "Bank Transfer" to "Chuyển khoản",
+    "Mobile Pay" to "Ví điện tử",
+    "Online" to "Trực tuyến",
+    "Card" to "Thẻ"
+  )
+
+  /** Tên tiếng Việt để hiển thị cho một khoá danh mục hoặc phương thức thanh toán. */
+  fun displayName(key: String): String =
+    VI_NAMES.entries.firstOrNull { it.key.equals(key, ignoreCase = true) }?.value ?: key
+
+  fun isOverall(category: String): Boolean = category.equals(OVERALL, ignoreCase = true)
 
   fun getCategoryInfo(name: String): CategoryInfo {
     return ALL_CATEGORIES.find { it.name.equals(name, ignoreCase = true) }

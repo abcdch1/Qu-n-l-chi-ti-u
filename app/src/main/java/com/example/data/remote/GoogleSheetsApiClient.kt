@@ -27,24 +27,30 @@ class GoogleSheetsApiClient {
   private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
   private fun parseHttpError(code: Int, message: String, bodyString: String): String {
-    if (code == 403 || code == 401 ||
-      bodyString.contains("需要存取權") ||
-      bodyString.contains("Need Permission") ||
-      bodyString.contains("accounts.google.com") ||
-      bodyString.contains("drive-logo") ||
-      bodyString.contains("Sign in - Google Accounts")
-    ) {
-      return "HTTP 403: Apps Script requires 'Who has access' set to 'Anyone' (not 'Only myself'). In Apps Script, go to Deploy > Manage deployments > Edit > set 'Who has access: Anyone' > Deploy."
-    }
-    return "HTTP $code: $message"
+    if (code == 403 || code == 401 || isPermissionPage(bodyString)) return PERMISSION_ERROR
+    if (code == 404) return "HTTP 404: Không tìm thấy Apps Script. Kiểm tra lại URL (phải kết thúc bằng /exec)."
+    return "HTTP $code: ${message.ifBlank { "Lỗi máy chủ" }}"
   }
 
-  private fun isPermissionErrorHtml(bodyString: String): Boolean {
-    return bodyString.contains("需要存取權") ||
+  private fun isPermissionPage(bodyString: String): Boolean =
+    bodyString.contains("需要存取權") ||
       bodyString.contains("Need Permission") ||
+      bodyString.contains("Cần quyền truy cập") ||
       bodyString.contains("accounts.google.com") ||
-      bodyString.contains("drive-logo") ||
-      (bodyString.contains("<html", ignoreCase = true) && bodyString.contains("Google", ignoreCase = true))
+      bodyString.contains("Sign in - Google Accounts")
+
+  /**
+   * Apps Script đúng luôn trả JSON. Nếu nhận HTML thì hoặc là trang yêu cầu đăng nhập/thiếu quyền,
+   * hoặc URL sai / script chưa Deploy / script lỗi. Trả về thông báo lỗi tương ứng, hoặc null nếu không phải HTML.
+   */
+  private fun htmlErrorOrNull(bodyString: String): String? {
+    val trimmed = bodyString.trimStart()
+    val isHtml = trimmed.startsWith("<", ignoreCase = true) && trimmed.contains("<html", ignoreCase = true)
+    return when {
+      isPermissionPage(bodyString) -> PERMISSION_ERROR
+      isHtml -> "Apps Script trả về trang HTML thay vì JSON. Kiểm tra URL (/exec), đã Deploy bản mới nhất và script không lỗi."
+      else -> null
+    }
   }
 
   /**
@@ -52,7 +58,7 @@ class GoogleSheetsApiClient {
    */
   suspend fun testConnection(scriptUrl: String): Result<String> = withContext(Dispatchers.IO) {
     if (scriptUrl.isBlank()) {
-      return@withContext Result.failure(IllegalArgumentException("Google Sheet Script URL is empty"))
+      return@withContext Result.failure(IllegalArgumentException("Chưa nhập URL Apps Script"))
     }
 
     try {
@@ -65,29 +71,25 @@ class GoogleSheetsApiClient {
 
       client.newCall(request).execute().use { response ->
         val bodyString = response.body?.string().orEmpty()
-        if (isPermissionErrorHtml(bodyString)) {
-          return@withContext Result.failure(
-            IOException("HTTP 403: Google Apps Script requires 'Who has access' set to 'Anyone'. In Apps Script, open Deploy > Manage deployments > Edit > set 'Who has access: Anyone' > Deploy.")
-          )
-        }
+        htmlErrorOrNull(bodyString)?.let { return@withContext Result.failure(IOException(it)) }
 
         if (response.isSuccessful) {
           try {
             val json = JSONObject(bodyString)
             val status = json.optString("status")
-            val msg = json.optString("message", "Connected successfully")
+            val msg = json.optString("message", "Kết nối thành công")
             val sheetName = json.optString("spreadsheetName", "")
             if (status == "success" || status == "ok") {
               val detail = if (sheetName.isNotBlank()) "$msg ($sheetName)" else msg
               Result.success(detail)
             } else {
-              Result.failure(IOException(json.optString("message", "Unknown script error")))
+              Result.failure(IOException(json.optString("message", "Apps Script báo lỗi không rõ")))
             }
           } catch (e: Exception) {
             if (bodyString.contains("online", ignoreCase = true) || response.code == 200) {
-              Result.success("Connected to Google Sheets API")
+              Result.success("Đã kết nối Google Sheet")
             } else {
-              Result.failure(IOException("Invalid response: ${bodyString.take(100)}"))
+              Result.failure(IOException("Phản hồi không hợp lệ: ${bodyString.take(100)}"))
             }
           }
         } else {
@@ -107,7 +109,7 @@ class GoogleSheetsApiClient {
     transaction: TransactionEntity
   ): Result<String> = withContext(Dispatchers.IO) {
     if (scriptUrl.isBlank()) {
-      return@withContext Result.failure(IllegalArgumentException("Google Sheet Script URL not configured"))
+      return@withContext Result.failure(IllegalArgumentException("Chưa cấu hình URL Apps Script"))
     }
 
     try {
@@ -137,23 +139,19 @@ class GoogleSheetsApiClient {
 
       client.newCall(request).execute().use { response ->
         val bodyString = response.body?.string().orEmpty()
-        if (isPermissionErrorHtml(bodyString)) {
-          return@withContext Result.failure(
-            IOException("HTTP 403: Google Apps Script requires 'Who has access' set to 'Anyone'. In Apps Script, open Deploy > Manage deployments > Edit > set 'Who has access: Anyone' > Deploy.")
-          )
-        }
+        htmlErrorOrNull(bodyString)?.let { return@withContext Result.failure(IOException(it)) }
 
         if (response.isSuccessful) {
           try {
             val json = JSONObject(bodyString)
             val status = json.optString("status")
             if (status == "success" || status == "ok") {
-              Result.success(json.optString("message", "Saved to Google Sheet in real time"))
+              Result.success(json.optString("message", "Đã lưu lên Google Sheet"))
             } else {
-              Result.failure(IOException(json.optString("message", "Failed to store in Google Sheet")))
+              Result.failure(IOException(json.optString("message", "Không lưu được lên Google Sheet")))
             }
           } catch (e: Exception) {
-            Result.success("Transaction recorded in Google Sheet")
+            Result.success("Đã ghi giao dịch lên Google Sheet")
           }
         } else {
           Result.failure(IOException(parseHttpError(response.code, response.message, bodyString)))
@@ -172,7 +170,7 @@ class GoogleSheetsApiClient {
     transactionId: Long
   ): Result<String> = withContext(Dispatchers.IO) {
     if (scriptUrl.isBlank()) {
-      return@withContext Result.failure(IllegalArgumentException("Google Sheet Script URL not configured"))
+      return@withContext Result.failure(IllegalArgumentException("Chưa cấu hình URL Apps Script"))
     }
 
     try {
@@ -190,14 +188,10 @@ class GoogleSheetsApiClient {
 
       client.newCall(request).execute().use { response ->
         val bodyString = response.body?.string().orEmpty()
-        if (isPermissionErrorHtml(bodyString)) {
-          return@withContext Result.failure(
-            IOException("HTTP 403: Google Apps Script requires 'Who has access' set to 'Anyone'.")
-          )
-        }
+        htmlErrorOrNull(bodyString)?.let { return@withContext Result.failure(IOException(it)) }
 
         if (response.isSuccessful) {
-          Result.success("Deleted from Google Sheet")
+          Result.success("Đã xoá trên Google Sheet")
         } else {
           Result.failure(IOException(parseHttpError(response.code, response.message, bodyString)))
         }
@@ -215,7 +209,7 @@ class GoogleSheetsApiClient {
     transactions: List<TransactionEntity>
   ): Result<String> = withContext(Dispatchers.IO) {
     if (scriptUrl.isBlank()) {
-      return@withContext Result.failure(IllegalArgumentException("Google Sheet Script URL not configured"))
+      return@withContext Result.failure(IllegalArgumentException("Chưa cấu hình URL Apps Script"))
     }
 
     try {
@@ -249,14 +243,10 @@ class GoogleSheetsApiClient {
 
       client.newCall(request).execute().use { response ->
         val bodyString = response.body?.string().orEmpty()
-        if (isPermissionErrorHtml(bodyString)) {
-          return@withContext Result.failure(
-            IOException("HTTP 403: Google Apps Script requires 'Who has access' set to 'Anyone'.")
-          )
-        }
+        htmlErrorOrNull(bodyString)?.let { return@withContext Result.failure(IOException(it)) }
 
         if (response.isSuccessful) {
-          Result.success("Synced ${transactions.size} transactions to Google Sheet")
+          Result.success("Đã đồng bộ ${transactions.size} giao dịch lên Google Sheet")
         } else {
           Result.failure(IOException(parseHttpError(response.code, response.message, bodyString)))
         }
@@ -273,7 +263,7 @@ class GoogleSheetsApiClient {
     scriptUrl: String
   ): Result<List<TransactionEntity>> = withContext(Dispatchers.IO) {
     if (scriptUrl.isBlank()) {
-      return@withContext Result.failure(IllegalArgumentException("Google Sheet Script URL not configured"))
+      return@withContext Result.failure(IllegalArgumentException("Chưa cấu hình URL Apps Script"))
     }
 
     try {
@@ -286,35 +276,38 @@ class GoogleSheetsApiClient {
 
       client.newCall(request).execute().use { response ->
         val bodyString = response.body?.string().orEmpty()
-        if (isPermissionErrorHtml(bodyString)) {
-          return@withContext Result.failure(
-            IOException("HTTP 403: Google Apps Script requires 'Who has access' set to 'Anyone'.")
-          )
-        }
+        htmlErrorOrNull(bodyString)?.let { return@withContext Result.failure(IOException(it)) }
 
         if (!response.isSuccessful) {
           return@withContext Result.failure(IOException(parseHttpError(response.code, response.message, bodyString)))
         }
 
         val json = JSONObject(bodyString)
+        if (json.optString("status", "success") != "success") {
+          return@withContext Result.failure(IOException(json.optString("message", "Apps Script báo lỗi")))
+        }
         val transactionsArray = json.optJSONArray("transactions") ?: JSONArray()
         val list = mutableListOf<TransactionEntity>()
 
         for (i in 0 until transactionsArray.length()) {
           val item = transactionsArray.getJSONObject(i)
-          val id = item.optLong("id", System.currentTimeMillis() + i)
-          val title = item.optString("title", "Untitled")
-          val amount = item.optDouble("amount", 0.0)
+          val id = item.optLong("id", 0L)
+          // ID âm là dòng thử nghiệm ("Gửi giao dịch thử") -> không nhập vào DB.
+          if (id < 0) continue
+          val title = item.optString("title", "Không tiêu đề")
+          val amount = kotlin.math.abs(item.optDouble("amount", 0.0))
+          if (amount.isNaN() || amount == 0.0) continue
           val typeStr = item.optString("type", "EXPENSE")
           val type = if (typeStr.equals("INCOME", ignoreCase = true)) TransactionType.INCOME else TransactionType.EXPENSE
           val category = item.optString("category", "General")
           val paymentMethod = item.optString("paymentMethod", "Card")
-          val timestamp = item.optLong("timestamp", System.currentTimeMillis())
+          val rawTimestamp = item.optLong("timestamp", 0L)
+          val timestamp = if (rawTimestamp > 0) rawTimestamp else System.currentTimeMillis()
           val note = item.optString("note", "")
 
           list.add(
             TransactionEntity(
-              id = if (id > 0) id else 0,
+              id = id,
               title = title,
               amount = amount,
               type = type,
@@ -333,3 +326,7 @@ class GoogleSheetsApiClient {
     }
   }
 }
+
+private const val PERMISSION_ERROR =
+  "Lỗi quyền truy cập (HTTP 403): Apps Script phải đặt 'Who has access' = 'Anyone'. " +
+    "Trong Apps Script: Deploy > Manage deployments > Edit > Who has access: Anyone > Deploy."

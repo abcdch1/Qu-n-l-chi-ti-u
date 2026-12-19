@@ -39,6 +39,7 @@ import com.example.ui.theme.AlertDangerBg
 import com.example.ui.theme.AlertDangerRed
 import com.example.ui.theme.AlertWarningAmber
 import com.example.ui.theme.AlertWarningBg
+import com.example.util.CategoryConstants
 
 @Composable
 fun BudgetAlertBanner(
@@ -84,7 +85,7 @@ fun BudgetAlertBanner(
         ) {
           Icon(
             imageVector = if (isCritical) Icons.Default.Warning else Icons.Default.NotificationsActive,
-            contentDescription = "Alert icon",
+            contentDescription = "Biểu tượng cảnh báo",
             tint = contentColor,
             modifier = Modifier.size(22.dp)
           )
@@ -98,7 +99,7 @@ fun BudgetAlertBanner(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
           ) {
             Text(
-              text = if (isCritical) "Automated Budget Alert" else "Budget Threshold Warning",
+              text = if (isCritical) "Vượt ngân sách" else "Sắp chạm ngưỡng ngân sách",
               fontSize = 13.sp,
               fontWeight = FontWeight.Bold,
               color = contentColor
@@ -112,7 +113,7 @@ fun BudgetAlertBanner(
                   .padding(horizontal = 6.dp, vertical = 2.dp)
               ) {
                 Text(
-                  text = "${alerts.size} active",
+                  text = "${alerts.size} cảnh báo",
                   fontSize = 10.sp,
                   fontWeight = FontWeight.Bold,
                   color = contentColor
@@ -124,7 +125,7 @@ fun BudgetAlertBanner(
           Spacer(modifier = Modifier.height(2.dp))
 
           Text(
-            text = topAlert.category + ": " + topAlert.message,
+            text = CategoryConstants.displayName(topAlert.category) + ": " + topAlert.message,
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
             fontWeight = FontWeight.Medium,
@@ -134,7 +135,7 @@ fun BudgetAlertBanner(
 
         Icon(
           imageVector = Icons.Default.ChevronRight,
-          contentDescription = "View alerts",
+          contentDescription = "Xem cảnh báo",
           tint = contentColor,
           modifier = Modifier.size(20.dp)
         )

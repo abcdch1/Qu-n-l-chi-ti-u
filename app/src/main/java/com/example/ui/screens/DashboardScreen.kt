@@ -87,7 +87,7 @@ fun DashboardScreen(
       ) {
         Column {
           Text(
-            text = "Personal Finances",
+            text = "Tài chính cá nhân",
             fontSize = 22.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface
@@ -116,15 +116,16 @@ fun DashboardScreen(
           ) {
             Icon(
               imageVector = Icons.Default.TableChart,
-              contentDescription = "Google Sheets Sync",
+              contentDescription = "Đồng bộ Google Sheet",
               tint = if (syncState?.isConnected == true) Color(0xFF0B8043) else MaterialTheme.colorScheme.onSurfaceVariant,
               modifier = Modifier.size(16.dp)
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-              text = if (syncState?.isSyncing == true) "Syncing..."
-                     else if (syncState?.isConnected == true) "Sheet API"
-                     else "Connect Sheet",
+              text = if (syncState?.isSyncing == true) "Đang đồng bộ..."
+                     else if (syncState?.isConnected == true) "Đã kết nối"
+                     else if (syncState?.isGoogleMode == true) "Chưa kết nối"
+                     else "Trên máy",
               fontSize = 12.sp,
               fontWeight = FontWeight.SemiBold,
               color = if (syncState?.isConnected == true) Color(0xFF0B8043) else MaterialTheme.colorScheme.onSurfaceVariant
@@ -173,7 +174,7 @@ fun DashboardScreen(
         ) {
           Column {
             Text(
-              text = "Net Cash Flow (${uiState.selectedMonthName})",
+              text = "Số dư (${uiState.selectedMonthName})",
               fontSize = 13.sp,
               fontWeight = FontWeight.Medium,
               color = Color.White.copy(alpha = 0.8f)
@@ -214,7 +215,7 @@ fun DashboardScreen(
                   ) {
                     Icon(
                       imageVector = Icons.Default.ArrowDownward,
-                      contentDescription = "Income",
+                      contentDescription = "Thu nhập",
                       tint = Color.White,
                       modifier = Modifier.size(16.dp)
                     )
@@ -222,7 +223,7 @@ fun DashboardScreen(
                   Spacer(modifier = Modifier.width(8.dp))
                   Column {
                     Text(
-                      text = "Income",
+                      text = "Thu nhập",
                       fontSize = 11.sp,
                       color = Color.White.copy(alpha = 0.8f)
                     )
@@ -254,7 +255,7 @@ fun DashboardScreen(
                   ) {
                     Icon(
                       imageVector = Icons.Default.ArrowUpward,
-                      contentDescription = "Expense",
+                      contentDescription = "Chi tiêu",
                       tint = Color.White,
                       modifier = Modifier.size(16.dp)
                     )
@@ -262,7 +263,7 @@ fun DashboardScreen(
                   Spacer(modifier = Modifier.width(8.dp))
                   Column {
                     Text(
-                      text = "Expenses",
+                      text = "Chi tiêu",
                       fontSize = 11.sp,
                       color = Color.White.copy(alpha = 0.8f)
                     )
@@ -300,7 +301,7 @@ fun DashboardScreen(
         ) {
           Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(modifier = Modifier.width(6.dp))
-          Text("Add Record", fontWeight = FontWeight.Bold)
+          Text("Thêm giao dịch", fontWeight = FontWeight.Bold)
         }
 
         Button(
@@ -315,7 +316,7 @@ fun DashboardScreen(
             contentColor = MaterialTheme.colorScheme.onSurfaceVariant
           )
         ) {
-          Text("Budgets & Alerts", fontWeight = FontWeight.SemiBold)
+          Text("Ngân sách & Cảnh báo", fontWeight = FontWeight.SemiBold)
         }
       }
     }
@@ -362,7 +363,7 @@ fun DashboardScreen(
           Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
               Text(
-                text = "Google Sheets Real-Time API",
+                text = "Lưu trữ & Đồng bộ",
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp,
                 color = MaterialTheme.colorScheme.onSurface
@@ -374,7 +375,7 @@ fun DashboardScreen(
                   color = Color(0xFFE6F4EA)
                 ) {
                   Text(
-                    text = "LIVE",
+                    text = "TRỰC TIẾP",
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color(0xFF0F9D58),
@@ -385,10 +386,16 @@ fun DashboardScreen(
             }
 
             Text(
-              text = if (syncState?.isConnected == true)
-                "Room DB syncing to Google Sheet • ${syncState.lastSyncStatus}"
-              else
-                "Tap to connect your Google Sheet script for live backup",
+              text = when {
+                syncState?.isGoogleMode != true ->
+                  "Đang chỉ lưu trên máy • Chạm để bật sao lưu Google Drive"
+                syncState?.isConnected == true ->
+                  "Tự động đồng bộ lên Google Sheet • ${syncState?.lastSyncStatus.orEmpty()}"
+                syncState?.scriptUrl.isNullOrBlank() ->
+                  "Chưa hoàn tất cài đặt • Chạm để xem hướng dẫn"
+                else ->
+                  "Lỗi đồng bộ • ${syncState?.lastSyncStatus.orEmpty()}"
+              },
               fontSize = 12.sp,
               color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -418,14 +425,14 @@ fun DashboardScreen(
             verticalAlignment = Alignment.CenterVertically
           ) {
             Text(
-              text = "Spending Breakdown",
+              text = "Cơ cấu chi tiêu",
               fontSize = 16.sp,
               fontWeight = FontWeight.Bold,
               color = MaterialTheme.colorScheme.onSurface
             )
 
             Text(
-              text = "${uiState.categorySpendMap.size} categories",
+              text = "${uiState.categorySpendMap.size} danh mục",
               fontSize = 12.sp,
               color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -449,14 +456,14 @@ fun DashboardScreen(
         verticalAlignment = Alignment.CenterVertically
       ) {
         Text(
-          text = "Recent Transactions",
+          text = "Giao dịch gần đây",
           fontSize = 16.sp,
           fontWeight = FontWeight.Bold,
           color = MaterialTheme.colorScheme.onSurface
         )
 
         TextButton(onClick = onViewAllTransactionsClicked) {
-          Text("View All (${uiState.filteredTransactions.size})")
+          Text("Xem tất cả (${uiState.filteredTransactions.size})")
           Icon(
             imageVector = Icons.Default.ChevronRight,
             contentDescription = null,
@@ -488,7 +495,7 @@ fun DashboardScreen(
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-              text = "No transactions recorded yet",
+              text = "Chưa có giao dịch nào",
               fontSize = 14.sp,
               color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -544,7 +551,7 @@ fun TransactionRowItem(
       ) {
         Icon(
           imageVector = catInfo.icon,
-          contentDescription = catInfo.name,
+          contentDescription = CategoryConstants.displayName(catInfo.name),
           tint = catInfo.color,
           modifier = Modifier.size(22.dp)
         )
@@ -561,7 +568,7 @@ fun TransactionRowItem(
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
-          text = "${transaction.category} • ${DateUtils.formatShortDate(transaction.timestamp)}",
+          text = "${CategoryConstants.displayName(transaction.category)} • ${DateUtils.formatShortDate(transaction.timestamp)}",
           fontSize = 12.sp,
           color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -579,7 +586,7 @@ fun TransactionRowItem(
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
-          text = transaction.paymentMethod,
+          text = CategoryConstants.displayName(transaction.paymentMethod),
           fontSize = 10.sp,
           color = MaterialTheme.colorScheme.onSurfaceVariant
         )

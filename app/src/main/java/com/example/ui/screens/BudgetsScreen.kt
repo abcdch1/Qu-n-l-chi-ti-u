@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -34,7 +35,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,6 +73,40 @@ fun BudgetsScreen(
 ) {
   val activeAlertsCount = uiState.activeAlerts.size
   val hasCritical = uiState.activeAlerts.any { it.severity == AlertSeverity.EXCEEDED }
+  val exceededCount = uiState.activeAlerts.count { it.severity == AlertSeverity.EXCEEDED }
+  var showResetConfirm by remember { mutableStateOf(false) }
+
+  if (showResetConfirm) {
+    AlertDialog(
+      onDismissRequest = { showResetConfirm = false },
+      icon = {
+        Icon(Icons.Default.Warning, contentDescription = null, tint = AlertDangerRed)
+      },
+      title = { Text("Nạp dữ liệu mẫu?") },
+      text = {
+        Text(
+          "Thao tác này sẽ XOÁ toàn bộ dữ liệu hiện tại (giao dịch và ngân sách) " +
+            "và thay bằng dữ liệu mẫu. Không thể hoàn tác."
+        )
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            showResetConfirm = false
+            onResetDemoData()
+          },
+          modifier = Modifier.testTag("btn_confirm_reset_demo")
+        ) {
+          Text("Xoá & nạp mẫu", color = AlertDangerRed, fontWeight = FontWeight.SemiBold)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showResetConfirm = false }) {
+          Text("Huỷ")
+        }
+      }
+    )
+  }
 
   Box(modifier = modifier.fillMaxSize()) {
     LazyColumn(
@@ -84,27 +124,27 @@ fun BudgetsScreen(
         ) {
           Column {
             Text(
-              text = "Budgets & Alerts",
+              text = "Ngân sách & Cảnh báo",
               fontSize = 22.sp,
               fontWeight = FontWeight.Bold,
               color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-              text = "Automated spending limit monitor",
+              text = "Tự động theo dõi hạn mức chi tiêu",
               fontSize = 13.sp,
               color = MaterialTheme.colorScheme.onSurfaceVariant
             )
           }
 
           Button(
-            onClick = onResetDemoData,
+            onClick = { showResetConfirm = true },
             colors = ButtonDefaults.buttonColors(
               containerColor = MaterialTheme.colorScheme.surfaceVariant,
               contentColor = MaterialTheme.colorScheme.onSurfaceVariant
             ),
             shape = RoundedCornerShape(10.dp)
           ) {
-            Text("Reset Demo", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Text("Dữ liệu mẫu", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
           }
         }
       }
@@ -127,14 +167,14 @@ fun BudgetsScreen(
           else -> Icons.Default.CheckCircle
         }
         val statusTitle = when {
-          hasCritical -> "$activeAlertsCount Budgets Exceeded Limit!"
-          activeAlertsCount > 0 -> "$activeAlertsCount Budgets Near Threshold"
-          else -> "All Budgets Within Safe Range"
+          hasCritical -> "$exceededCount ngân sách đã vượt hạn mức!"
+          activeAlertsCount > 0 -> "$activeAlertsCount ngân sách sắp chạm ngưỡng cảnh báo"
+          else -> "Tất cả ngân sách đều trong mức an toàn"
         }
         val statusSubtitle = when {
-          hasCritical -> "Immediate review recommended. Spending has exceeded allocated limits."
-          activeAlertsCount > 0 -> "Automated thresholds breached. Review run-rate projections below."
-          else -> "Your current spending pace is on track with your monthly targets."
+          hasCritical -> "Nên xem lại ngay. Chi tiêu đã vượt hạn mức đã đặt."
+          activeAlertsCount > 0 -> "Đã chạm ngưỡng cảnh báo. Xem dự báo chi tiêu cuối tháng bên dưới."
+          else -> "Tốc độ chi tiêu hiện tại phù hợp với mục tiêu của tháng."
         }
 
         Card(
@@ -208,7 +248,7 @@ fun BudgetsScreen(
           verticalAlignment = Alignment.CenterVertically
         ) {
           Text(
-            text = "Category Budgets (${uiState.categoryAlerts.size})",
+            text = "Ngân sách theo danh mục (${uiState.categoryAlerts.size})",
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface
@@ -233,7 +273,7 @@ fun BudgetsScreen(
               horizontalAlignment = Alignment.CenterHorizontally
             ) {
               Text(
-                text = "No category budgets configured yet",
+                text = "Chưa thiết lập ngân sách cho danh mục nào",
                 fontSize = 14.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
               )
@@ -242,7 +282,7 @@ fun BudgetsScreen(
                 onClick = onAddBudgetClicked,
                 shape = RoundedCornerShape(10.dp)
               ) {
-                Text("Set Your First Budget")
+                Text("Đặt ngân sách đầu tiên")
               }
             }
           }
@@ -275,7 +315,7 @@ fun BudgetsScreen(
       contentColor = Color.White,
       shape = RoundedCornerShape(16.dp)
     ) {
-      Icon(Icons.Default.Add, contentDescription = "Add Budget")
+      Icon(Icons.Default.Add, contentDescription = "Thêm ngân sách")
     }
   }
 }
@@ -286,7 +326,9 @@ fun OverallBudgetCard(
   onEdit: () -> Unit,
   modifier: Modifier = Modifier
 ) {
-  val progress = (alert.spentAmount / alert.monthlyLimit).toFloat().coerceIn(0f, 1f)
+  val progress = if (alert.monthlyLimit > 0) {
+    (alert.spentAmount / alert.monthlyLimit).toFloat().coerceIn(0f, 1f)
+  } else 0f
   val progressColor = when (alert.severity) {
     AlertSeverity.EXCEEDED -> AlertDangerRed
     AlertSeverity.WARNING -> AlertWarningAmber
@@ -310,13 +352,13 @@ fun OverallBudgetCard(
       ) {
         Column {
           Text(
-            text = "Total Monthly Budget",
+            text = CategoryConstants.displayName(CategoryConstants.OVERALL) + " tháng này",
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface
           )
           Text(
-            text = "Alerts trigger at ${alert.alertThresholdPercent}% threshold",
+            text = "Cảnh báo khi đạt ${alert.alertThresholdPercent}% (ngưỡng cảnh báo)",
             fontSize = 11.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
           )
@@ -325,7 +367,7 @@ fun OverallBudgetCard(
         IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
           Icon(
             imageVector = Icons.Default.Edit,
-            contentDescription = "Edit budget",
+            contentDescription = "Sửa ngân sách",
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(16.dp)
           )
@@ -346,7 +388,7 @@ fun OverallBudgetCard(
           color = progressColor
         )
         Text(
-          text = "of " + CurrencyUtils.formatCurrency(alert.monthlyLimit),
+          text = "trên " + CurrencyUtils.formatCurrency(alert.monthlyLimit),
           fontSize = 14.sp,
           color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -378,7 +420,7 @@ fun OverallBudgetCard(
       ) {
         Column {
           Text(
-            text = "Month-End Run Rate",
+            text = "Dự báo cuối tháng",
             fontSize = 10.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
           )
@@ -392,12 +434,12 @@ fun OverallBudgetCard(
 
         Column(horizontalAlignment = Alignment.End) {
           Text(
-            text = "Daily Safe Cap (${alert.daysRemainingInMonth}d left)",
+            text = "Mức chi an toàn/ngày (còn ${alert.daysRemainingInMonth} ngày)",
             fontSize = 10.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
           )
           Text(
-            text = CurrencyUtils.formatCurrency(alert.recommendedDailyCap) + "/day",
+            text = CurrencyUtils.formatCurrency(alert.recommendedDailyCap) + "/ngày",
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             color = if (alert.recommendedDailyCap > 0) AlertSafeGreen else AlertDangerRed
@@ -415,7 +457,9 @@ fun CategoryBudgetCard(
   modifier: Modifier = Modifier
 ) {
   val catInfo = CategoryConstants.getCategoryInfo(alert.category)
-  val progress = (alert.spentAmount / alert.monthlyLimit).toFloat().coerceIn(0f, 1f)
+  val progress = if (alert.monthlyLimit > 0) {
+    (alert.spentAmount / alert.monthlyLimit).toFloat().coerceIn(0f, 1f)
+  } else 0f
   val isExceeded = alert.severity == AlertSeverity.EXCEEDED
   val isWarning = alert.severity == AlertSeverity.WARNING
 
@@ -454,7 +498,7 @@ fun CategoryBudgetCard(
         ) {
           Icon(
             imageVector = catInfo.icon,
-            contentDescription = catInfo.name,
+            contentDescription = CategoryConstants.displayName(catInfo.name),
             tint = catInfo.color,
             modifier = Modifier.size(20.dp)
           )
@@ -464,13 +508,13 @@ fun CategoryBudgetCard(
 
         Column(modifier = Modifier.weight(1f)) {
           Text(
-            text = alert.category,
+            text = CategoryConstants.displayName(alert.category),
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface
           )
           Text(
-            text = "Alert at ${alert.alertThresholdPercent}%",
+            text = "Cảnh báo ở mức ${alert.alertThresholdPercent}%",
             fontSize = 11.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
           )
@@ -494,7 +538,7 @@ fun CategoryBudgetCard(
         IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
           Icon(
             imageVector = Icons.Default.Edit,
-            contentDescription = "Edit",
+            contentDescription = "Sửa",
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(15.dp)
           )
@@ -523,13 +567,13 @@ fun CategoryBudgetCard(
         horizontalArrangement = Arrangement.SpaceBetween
       ) {
         Text(
-          text = "Spent: " + CurrencyUtils.formatCurrency(alert.spentAmount),
+          text = "Đã chi: " + CurrencyUtils.formatCurrency(alert.spentAmount),
           fontSize = 12.sp,
           fontWeight = FontWeight.SemiBold,
           color = MaterialTheme.colorScheme.onSurface
         )
         Text(
-          text = "Limit: " + CurrencyUtils.formatCurrency(alert.monthlyLimit),
+          text = "Hạn mức: " + CurrencyUtils.formatCurrency(alert.monthlyLimit),
           fontSize = 12.sp,
           color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -569,13 +613,13 @@ fun CategoryBudgetCard(
         horizontalArrangement = Arrangement.SpaceBetween
       ) {
         Text(
-          text = "Run-rate: ${CurrencyUtils.formatCompact(alert.projectedMonthEndSpend)} projected",
+          text = "Dự báo cuối tháng: ${CurrencyUtils.formatCompact(alert.projectedMonthEndSpend)}",
           fontSize = 10.sp,
           color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         if (!isExceeded) {
           Text(
-            text = "${CurrencyUtils.formatCurrency(alert.recommendedDailyCap)}/day left",
+            text = "Còn ${CurrencyUtils.formatCurrency(alert.recommendedDailyCap)}/ngày",
             fontSize = 10.sp,
             color = AlertSafeGreen,
             fontWeight = FontWeight.Medium

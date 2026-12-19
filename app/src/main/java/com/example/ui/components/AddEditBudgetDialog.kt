@@ -44,6 +44,8 @@ import com.example.data.model.BudgetEntity
 import com.example.ui.theme.AlertWarningAmber
 import com.example.ui.theme.ExpenseRed
 import com.example.util.CategoryConstants
+import com.example.util.CurrencyUtils
+import kotlin.math.roundToLong
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -57,19 +59,21 @@ fun AddEditBudgetDialog(
     mutableStateOf(initialBudget?.category ?: "Food & Dining")
   }
   var limitText by remember {
-    mutableStateOf(initialBudget?.monthlyLimit?.let { String.format("%.0f", it) } ?: "500")
+    // Chỉ giữ chữ số; mặc định 5.000.000 ₫/tháng
+    mutableStateOf(initialBudget?.monthlyLimit?.roundToLong()?.toString() ?: "5000000")
   }
   var thresholdSlider by remember {
     mutableFloatStateOf(initialBudget?.alertThresholdPercent?.toFloat() ?: 80f)
   }
 
-  val availableCategories = listOf("Overall") + CategoryConstants.EXPENSE_CATEGORIES.map { it.name }
+  val availableCategories = listOf(CategoryConstants.OVERALL) + CategoryConstants.EXPENSE_CATEGORIES.map { it.name }
+  val limitNumber = CurrencyUtils.parseAmount(limitText) ?: 0.0
 
   AlertDialog(
     onDismissRequest = onDismiss,
     title = {
       Text(
-        text = if (initialBudget == null) "Set Monthly Budget" else "Edit Budget: ${initialBudget.category}",
+        text = if (initialBudget == null) "Đặt ngân sách tháng" else "Sửa ngân sách: ${CategoryConstants.displayName(initialBudget.category)}",
         fontSize = 18.sp,
         fontWeight = FontWeight.Bold
       )
@@ -80,10 +84,10 @@ fun AddEditBudgetDialog(
           .fillMaxWidth()
           .padding(vertical = 4.dp)
       ) {
-        // Category selection (only editable if creating new budget)
+        // Chọn danh mục (chỉ khi tạo ngân sách mới)
         if (initialBudget == null) {
           Text(
-            text = "Category",
+            text = "Danh mục",
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -95,7 +99,7 @@ fun AddEditBudgetDialog(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
           ) {
-            availableCategories.take(7).forEach { cat ->
+            availableCategories.forEach { cat ->
               val isSelected = selectedCategory == cat
               Box(
                 modifier = Modifier
@@ -108,7 +112,7 @@ fun AddEditBudgetDialog(
                   .padding(horizontal = 10.dp, vertical = 6.dp)
               ) {
                 Text(
-                  text = cat,
+                  text = CategoryConstants.displayName(cat),
                   fontSize = 11.sp,
                   fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                   color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
@@ -119,9 +123,9 @@ fun AddEditBudgetDialog(
           Spacer(modifier = Modifier.height(14.dp))
         }
 
-        // Monthly Limit Input
+        // Hạn mức chi tiêu hàng tháng
         Text(
-          text = "Monthly Spending Limit ($)",
+          text = "Hạn mức chi tiêu hàng tháng (${CurrencyUtils.SYMBOL})",
           fontSize = 12.sp,
           fontWeight = FontWeight.SemiBold,
           color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -131,13 +135,17 @@ fun AddEditBudgetDialog(
         OutlinedTextField(
           value = limitText,
           onValueChange = { input ->
-            if (input.isEmpty() || input.matches(Regex("^\\d*\\.?\\d{0,2}\$"))) {
-              limitText = input
-            }
+            limitText = input.filter { it.isDigit() }.trimStart('0').take(13)
           },
-          leadingIcon = { Text("$", fontWeight = FontWeight.Bold) },
-          placeholder = { Text("500") },
-          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+          trailingIcon = { Text(CurrencyUtils.SYMBOL, fontWeight = FontWeight.Bold) },
+          placeholder = { Text("5000000") },
+          supportingText = {
+            Text(
+              if (limitNumber > 0) CurrencyUtils.formatCurrency(limitNumber)
+              else "Hạn mức phải lớn hơn 0"
+            )
+          },
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
           singleLine = true,
           shape = RoundedCornerShape(12.dp),
           modifier = Modifier
@@ -147,14 +155,14 @@ fun AddEditBudgetDialog(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Alert Threshold
+        // Ngưỡng cảnh báo
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically
         ) {
           Text(
-            text = "Automated Alert Threshold",
+            text = "Ngưỡng cảnh báo tự động",
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -180,14 +188,13 @@ fun AddEditBudgetDialog(
         )
 
         Text(
-          text = "You'll receive automated alerts when spending crosses ${thresholdSlider.toInt()}% of the limit.",
+          text = "Bạn sẽ nhận cảnh báo khi chi tiêu vượt ${thresholdSlider.toInt()}% hạn mức.",
           fontSize = 11.sp,
           color = MaterialTheme.colorScheme.onSurfaceVariant
         )
       }
     },
     confirmButton = {
-      val limitNumber = limitText.toDoubleOrNull() ?: 0.0
       Button(
         onClick = {
           if (limitNumber > 0) {
@@ -197,7 +204,7 @@ fun AddEditBudgetDialog(
         enabled = limitNumber > 0,
         modifier = Modifier.testTag("save_budget_button")
       ) {
-        Text("Save Budget")
+        Text("Lưu ngân sách")
       }
     },
     dismissButton = {
@@ -207,12 +214,12 @@ fun AddEditBudgetDialog(
             onClick = { onDelete(initialBudget) },
             colors = ButtonDefaults.textButtonColors(contentColor = ExpenseRed)
           ) {
-            Text("Delete")
+            Text("Xoá")
           }
           Spacer(modifier = Modifier.width(8.dp))
         }
         TextButton(onClick = onDismiss) {
-          Text("Cancel")
+          Text("Huỷ")
         }
       }
     }

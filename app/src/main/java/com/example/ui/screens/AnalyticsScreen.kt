@@ -45,6 +45,7 @@ import com.example.ui.theme.IncomeGreen
 import com.example.util.CategoryConstants
 import com.example.util.CurrencyUtils
 import com.example.util.DateUtils
+import java.util.Locale
 
 @Composable
 fun AnalyticsScreen(
@@ -65,13 +66,13 @@ fun AnalyticsScreen(
       Spacer(modifier = Modifier.height(4.dp))
       Column {
         Text(
-          text = "Financial Analytics",
+          text = "Phân tích tài chính",
           fontSize = 22.sp,
           fontWeight = FontWeight.Bold,
           color = MaterialTheme.colorScheme.onSurface
         )
         Text(
-          text = "Spending trends & savings intelligence (${uiState.selectedMonthName})",
+          text = "Xu hướng chi tiêu & tiết kiệm (${uiState.selectedMonthName})",
           fontSize = 13.sp,
           color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -112,14 +113,14 @@ fun AnalyticsScreen(
               }
               Spacer(modifier = Modifier.width(10.dp))
               Text(
-                text = "Monthly Savings Rate",
+                text = "Tỷ lệ tiết kiệm tháng",
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold
               )
             }
 
             Text(
-              text = String.format("%.1f%%", savingsRate.coerceAtLeast(0.0)),
+              text = String.format(Locale("vi", "VN"), "%.1f%%", savingsRate.coerceAtLeast(0.0)),
               fontSize = 20.sp,
               fontWeight = FontWeight.Bold,
               color = if (savingsRate >= 20.0) IncomeGreen else if (savingsRate >= 0) AlertWarningAmber else ExpenseRed
@@ -150,13 +151,13 @@ fun AnalyticsScreen(
             horizontalArrangement = Arrangement.SpaceBetween
           ) {
             Text(
-              text = "Income: " + CurrencyUtils.formatCurrency(totalIncome),
+              text = "Thu nhập: " + CurrencyUtils.formatCurrency(totalIncome),
               fontSize = 12.sp,
               fontWeight = FontWeight.Medium,
               color = IncomeGreen
             )
             Text(
-              text = "Spent: " + CurrencyUtils.formatCurrency(totalExpense),
+              text = "Đã chi: " + CurrencyUtils.formatCurrency(totalExpense),
               fontSize = 12.sp,
               fontWeight = FontWeight.Medium,
               color = ExpenseRed
@@ -176,7 +177,7 @@ fun AnalyticsScreen(
       ) {
         Column(modifier = Modifier.padding(16.dp)) {
           Text(
-            text = "Category Ranking",
+            text = "Xếp hạng danh mục",
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface
@@ -186,7 +187,7 @@ fun AnalyticsScreen(
           val sortedCategories = uiState.categorySpendMap.entries.sortedByDescending { it.value }
           if (sortedCategories.isEmpty()) {
             Text(
-              text = "No category data available for this month.",
+              text = "Chưa có dữ liệu chi tiêu theo danh mục trong tháng này.",
               fontSize = 13.sp,
               color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -219,7 +220,7 @@ fun AnalyticsScreen(
                       }
                       Spacer(modifier = Modifier.width(8.dp))
                       Text(
-                        text = catName,
+                        text = CategoryConstants.displayName(catName),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
                       )
@@ -263,7 +264,7 @@ fun AnalyticsScreen(
       ) {
         Column(modifier = Modifier.padding(16.dp)) {
           Text(
-            text = "Payment Method Share",
+            text = "Tỷ trọng phương thức thanh toán",
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface
@@ -277,7 +278,7 @@ fun AnalyticsScreen(
 
           if (methodExpenses.isEmpty()) {
             Text(
-              text = "No transaction data available.",
+              text = "Chưa có dữ liệu giao dịch.",
               fontSize = 13.sp,
               color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -294,7 +295,7 @@ fun AnalyticsScreen(
                   horizontalArrangement = Arrangement.SpaceBetween,
                   verticalAlignment = Alignment.CenterVertically
                 ) {
-                  Text(text = method, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                  Text(text = CategoryConstants.displayName(method), fontSize = 13.sp, fontWeight = FontWeight.Medium)
                   Text(
                     text = "${CurrencyUtils.formatCurrency(amount)} (${pct.toInt()}%)",
                     fontSize = 12.sp,
@@ -328,7 +329,7 @@ fun AnalyticsScreen(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-              text = "Automated Budget Advice",
+              text = "Gợi ý ngân sách tự động",
               fontSize = 15.sp,
               fontWeight = FontWeight.Bold,
               color = MaterialTheme.colorScheme.primary
@@ -340,7 +341,7 @@ fun AnalyticsScreen(
           val topSpend = uiState.categorySpendMap.maxByOrNull { it.value }
           if (topSpend != null) {
             Text(
-              text = "• Top Spending Driver: '${topSpend.key}' accounts for ${CurrencyUtils.formatCurrency(topSpend.value)}. Keeping this category under control will have the largest impact on your savings.",
+              text = "• Khoản chi lớn nhất: danh mục '${CategoryConstants.displayName(topSpend.key)}' chiếm ${CurrencyUtils.formatCurrency(topSpend.value)}. Kiểm soát tốt danh mục này sẽ giúp bạn tiết kiệm nhiều nhất.",
               fontSize = 12.sp,
               lineHeight = 17.sp,
               color = MaterialTheme.colorScheme.onSurface
@@ -348,11 +349,27 @@ fun AnalyticsScreen(
             Spacer(modifier = Modifier.height(6.dp))
           }
 
-          val daysLeft = DateUtils.getDaysRemainingInCurrentMonth()
-          val currentDay = DateUtils.getCurrentDayOfMonth()
-          val dailyAverage = if (currentDay > 0) totalExpense / currentDay else 0.0
+          // Số ngày dùng để chia phụ thuộc tháng đang xem: tháng này = số ngày đã qua,
+          // tháng trước = đủ số ngày của tháng đó, tháng tương lai = chưa có dữ liệu.
+          val monthOffset = uiState.selectedMonthOffset
+          val daysInSelectedMonth = java.util.Calendar.getInstance().apply {
+            timeInMillis = DateUtils.getMonthRange(monthOffset).first
+          }.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
+          val elapsedDays = when {
+            monthOffset == 0 -> DateUtils.getCurrentDayOfMonth()
+            monthOffset < 0 -> daysInSelectedMonth
+            else -> 0
+          }
+          val dailyAverage = if (elapsedDays > 0) totalExpense / elapsedDays else 0.0
+          val averageText = when {
+            monthOffset == 0 ->
+              "• Mức chi trung bình: bạn đang chi khoảng ${CurrencyUtils.formatCurrency(dailyAverage)}/ngày. Tháng này còn ${DateUtils.getDaysRemainingInCurrentMonth()} ngày (tính cả hôm nay)."
+            monthOffset < 0 ->
+              "• Mức chi trung bình tháng đó: khoảng ${CurrencyUtils.formatCurrency(dailyAverage)}/ngày trong $daysInSelectedMonth ngày."
+            else -> "• Tháng này chưa bắt đầu, chưa có số liệu chi trung bình."
+          }
           Text(
-            text = "• Daily Burn Rate: You are averaging ${CurrencyUtils.formatCurrency(dailyAverage)}/day. There are $daysLeft days remaining in the month.",
+            text = averageText,
             fontSize = 12.sp,
             lineHeight = 17.sp,
             color = MaterialTheme.colorScheme.onSurface

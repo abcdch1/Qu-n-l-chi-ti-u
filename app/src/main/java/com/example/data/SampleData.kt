@@ -3,227 +3,79 @@ package com.example.data
 import com.example.data.model.BudgetEntity
 import com.example.data.model.TransactionEntity
 import com.example.data.model.TransactionType
+import com.example.util.CategoryConstants
 import java.util.Calendar
 
+/**
+ * Dữ liệu mẫu (VNĐ) cho lần chạy đầu. Kịch bản: "Ăn uống" ~88% (cảnh báo), "Mua sắm" ~108% (vượt).
+ * Khoá danh mục/phương thức giữ tiếng Anh (xem CategoryConstants), chỉ hiển thị mới dịch.
+ */
 object SampleData {
-  fun getInitialBudgets(): List<BudgetEntity> {
-    return listOf(
-      BudgetEntity(
-        category = "Overall",
-        monthlyLimit = 3200.0,
-        alertThresholdPercent = 80,
-        isAlertEnabled = true
-      ),
-      BudgetEntity(
-        category = "Food & Dining",
-        monthlyLimit = 550.0,
-        alertThresholdPercent = 80,
-        isAlertEnabled = true
-      ),
-      BudgetEntity(
-        category = "Shopping",
-        monthlyLimit = 350.0,
-        alertThresholdPercent = 85,
-        isAlertEnabled = true
-      ),
-      BudgetEntity(
-        category = "Transportation",
-        monthlyLimit = 220.0,
-        alertThresholdPercent = 75,
-        isAlertEnabled = true
-      ),
-      BudgetEntity(
-        category = "Entertainment",
-        monthlyLimit = 180.0,
-        alertThresholdPercent = 80,
-        isAlertEnabled = true
-      ),
-      BudgetEntity(
-        category = "Utilities",
-        monthlyLimit = 260.0,
-        alertThresholdPercent = 90,
-        isAlertEnabled = true
-      ),
-      BudgetEntity(
-        category = "Housing & Rent",
-        monthlyLimit = 1200.0,
-        alertThresholdPercent = 100,
-        isAlertEnabled = true
-      )
-    )
-  }
+  fun getInitialBudgets(): List<BudgetEntity> = listOf(
+    BudgetEntity(category = CategoryConstants.OVERALL, monthlyLimit = 15_000_000.0, alertThresholdPercent = 80),
+    BudgetEntity(category = "Food & Dining", monthlyLimit = 4_000_000.0, alertThresholdPercent = 80),
+    BudgetEntity(category = "Shopping", monthlyLimit = 2_000_000.0, alertThresholdPercent = 85),
+    BudgetEntity(category = "Transportation", monthlyLimit = 1_200_000.0, alertThresholdPercent = 75),
+    BudgetEntity(category = "Entertainment", monthlyLimit = 800_000.0, alertThresholdPercent = 80),
+    BudgetEntity(category = "Utilities", monthlyLimit = 1_500_000.0, alertThresholdPercent = 90),
+    BudgetEntity(category = "Housing & Rent", monthlyLimit = 5_000_000.0, alertThresholdPercent = 100)
+  )
 
   fun getInitialTransactions(): List<TransactionEntity> {
-    val cal = Calendar.getInstance()
-    val now = cal.timeInMillis
+    val today = Calendar.getInstance().get(Calendar.DAY_OF_MONTH)
 
-    // Helper to get time offset by days
+    // Lùi tối đa về ngày 1 của tháng hiện tại để mọi giao dịch mẫu đều nằm trong tháng này.
     fun daysAgo(days: Int, hour: Int = 12, minute: Int = 0): Long {
       val c = Calendar.getInstance()
-      c.add(Calendar.DAY_OF_MONTH, -days)
+      c.add(Calendar.DAY_OF_MONTH, -minOf(days, today - 1))
       c.set(Calendar.HOUR_OF_DAY, hour)
       c.set(Calendar.MINUTE, minute)
+      c.set(Calendar.SECOND, 0)
+      c.set(Calendar.MILLISECOND, 0)
       return c.timeInMillis
     }
 
+    fun tx(
+      title: String, amount: Double, type: TransactionType, category: String,
+      method: String, time: Long, note: String = ""
+    ) = TransactionEntity(
+      title = title, amount = amount, type = type, category = category,
+      paymentMethod = method, timestamp = time, note = note
+    )
+
+    val IN = TransactionType.INCOME
+    val OUT = TransactionType.EXPENSE
+
     return listOf(
-      // Income
-      TransactionEntity(
-        title = "Monthly Salary",
-        amount = 3850.0,
-        type = TransactionType.INCOME,
-        category = "Salary & Wages",
-        paymentMethod = "Bank Transfer",
-        timestamp = daysAgo(12, 9, 30),
-        note = "Direct deposit from Acme Corp"
-      ),
-      TransactionEntity(
-        title = "Freelance UX Design",
-        amount = 450.0,
-        type = TransactionType.INCOME,
-        category = "Freelance",
-        paymentMethod = "Bank Transfer",
-        timestamp = daysAgo(5, 15, 0),
-        note = "Client logo & app icon redesign"
-      ),
+      // Thu nhập
+      tx("Lương tháng", 20_000_000.0, IN, "Salary & Wages", "Bank Transfer", daysAgo(12, 9, 30), "Công ty chuyển khoản"),
+      tx("Thiết kế logo", 3_000_000.0, IN, "Freelance", "Bank Transfer", daysAgo(5, 15, 0), "Dự án làm thêm"),
 
-      // Housing & Rent
-      TransactionEntity(
-        title = "Apartment Rent",
-        amount = 1200.0,
-        type = TransactionType.EXPENSE,
-        category = "Housing & Rent",
-        paymentMethod = "Bank Transfer",
-        timestamp = daysAgo(12, 10, 0),
-        note = "September rent payment"
-      ),
+      // Nhà ở
+      tx("Tiền thuê nhà", 5_000_000.0, OUT, "Housing & Rent", "Bank Transfer", daysAgo(12, 10, 0), "Tiền nhà tháng này"),
 
-      // Food & Dining (High spend -> Warning alert ~88%)
-      TransactionEntity(
-        title = "Whole Foods Groceries",
-        amount = 142.50,
-        type = TransactionType.EXPENSE,
-        category = "Food & Dining",
-        paymentMethod = "Credit Card",
-        timestamp = daysAgo(10, 17, 30),
-        note = "Weekly fresh groceries & pantry staples"
-      ),
-      TransactionEntity(
-        title = "Italian Bistro Dinner",
-        amount = 86.20,
-        type = TransactionType.EXPENSE,
-        category = "Food & Dining",
-        paymentMethod = "Credit Card",
-        timestamp = daysAgo(7, 20, 15),
-        note = "Dinner with team"
-      ),
-      TransactionEntity(
-        title = "Supermarket Essentials",
-        amount = 135.00,
-        type = TransactionType.EXPENSE,
-        category = "Food & Dining",
-        paymentMethod = "Debit Card",
-        timestamp = daysAgo(3, 14, 20),
-        note = "Household grocery restock"
-      ),
-      TransactionEntity(
-        title = "Artisan Cafe & Bakery",
-        amount = 28.50,
-        type = TransactionType.EXPENSE,
-        category = "Food & Dining",
-        paymentMethod = "Credit Card",
-        timestamp = daysAgo(1, 10, 45),
-        note = "Coffee and pastries"
-      ),
-      TransactionEntity(
-        title = "Sushi Express Delivery",
-        amount = 64.80,
-        type = TransactionType.EXPENSE,
-        category = "Food & Dining",
-        paymentMethod = "Credit Card",
-        timestamp = daysAgo(0, 19, 10),
-        note = "Weekend dinner delivery"
-      ),
+      // Ăn uống: 3.520.000 / 4.000.000 = 88% -> cảnh báo
+      tx("Đi chợ cuối tuần", 950_000.0, OUT, "Food & Dining", "Cash", daysAgo(10, 17, 30), "Rau, thịt, đồ khô"),
+      tx("Ăn tối cùng đồng nghiệp", 850_000.0, OUT, "Food & Dining", "Mobile Pay", daysAgo(7, 20, 15)),
+      tx("Siêu thị", 1_200_000.0, OUT, "Food & Dining", "Debit Card", daysAgo(3, 14, 20), "Đồ dùng gia đình"),
+      tx("Cà phê sáng", 120_000.0, OUT, "Food & Dining", "Cash", daysAgo(1, 8, 45)),
+      tx("Đặt đồ ăn", 400_000.0, OUT, "Food & Dining", "Mobile Pay", daysAgo(0, 19, 10), "Giao tận nhà"),
 
-      // Shopping (Exceeded budget alert: 350 budget vs 378 spent -> 108% Exceeded!)
-      TransactionEntity(
-        title = "Autumn Jacket & Boots",
-        amount = 220.00,
-        type = TransactionType.EXPENSE,
-        category = "Shopping",
-        paymentMethod = "Credit Card",
-        timestamp = daysAgo(8, 16, 0),
-        note = "Seasonal wardrobe essentials"
-      ),
-      TransactionEntity(
-        title = "Electronics Store Gadgets",
-        amount = 158.00,
-        type = TransactionType.EXPENSE,
-        category = "Shopping",
-        paymentMethod = "Credit Card",
-        timestamp = daysAgo(2, 13, 30),
-        note = "USB-C dock & wireless mouse"
-      ),
+      // Mua sắm: 2.160.000 / 2.000.000 = 108% -> vượt
+      tx("Áo khoác & giày", 1_450_000.0, OUT, "Shopping", "Credit Card", daysAgo(8, 16, 0)),
+      tx("Phụ kiện điện thoại", 710_000.0, OUT, "Shopping", "Mobile Pay", daysAgo(2, 13, 30), "Sạc nhanh & ốp lưng"),
 
-      // Transportation
-      TransactionEntity(
-        title = "Metropolitan Transit Pass",
-        amount = 85.00,
-        type = TransactionType.EXPENSE,
-        category = "Transportation",
-        paymentMethod = "Debit Card",
-        timestamp = daysAgo(11, 8, 15),
-        note = "Monthly subway & bus pass"
-      ),
-      TransactionEntity(
-        title = "Gas Station Fuel",
-        amount = 45.00,
-        type = TransactionType.EXPENSE,
-        category = "Transportation",
-        paymentMethod = "Credit Card",
-        timestamp = daysAgo(4, 18, 0),
-        note = "Full tank refill"
-      ),
+      // Đi lại
+      tx("Đổ xăng", 150_000.0, OUT, "Transportation", "Cash", daysAgo(11, 8, 15)),
+      tx("Grab đi làm", 85_000.0, OUT, "Transportation", "Mobile Pay", daysAgo(4, 18, 0)),
 
-      // Utilities
-      TransactionEntity(
-        title = "Electric & Energy Bill",
-        amount = 95.40,
-        type = TransactionType.EXPENSE,
-        category = "Utilities",
-        paymentMethod = "Bank Transfer",
-        timestamp = daysAgo(9, 11, 0),
-        note = "Monthly power consumption"
-      ),
-      TransactionEntity(
-        title = "High-Speed Fiber Internet",
-        amount = 60.00,
-        type = TransactionType.EXPENSE,
-        category = "Utilities",
-        paymentMethod = "Credit Card",
-        timestamp = daysAgo(6, 12, 0),
-        note = "Home fiber plan"
-      ),
+      // Điện nước, Internet
+      tx("Tiền điện", 650_000.0, OUT, "Utilities", "Bank Transfer", daysAgo(9, 11, 0)),
+      tx("Internet cáp quang", 220_000.0, OUT, "Utilities", "Bank Transfer", daysAgo(6, 12, 0)),
 
-      // Entertainment
-      TransactionEntity(
-        title = "Cinema IMAX Tickets",
-        amount = 38.00,
-        type = TransactionType.EXPENSE,
-        category = "Entertainment",
-        paymentMethod = "Credit Card",
-        timestamp = daysAgo(4, 21, 0),
-        note = "Weekend sci-fi movie night"
-      ),
-      TransactionEntity(
-        title = "Streaming Subscriptions",
-        amount = 29.99,
-        type = TransactionType.EXPENSE,
-        category = "Entertainment",
-        paymentMethod = "Credit Card",
-        timestamp = daysAgo(9, 6, 0),
-        note = "Music & video subscription bundle"
-      )
+      // Giải trí
+      tx("Vé xem phim", 180_000.0, OUT, "Entertainment", "Mobile Pay", daysAgo(4, 21, 0), "Phim cuối tuần"),
+      tx("Gói nghe nhạc", 59_000.0, OUT, "Entertainment", "Credit Card", daysAgo(9, 6, 0))
     )
   }
 }

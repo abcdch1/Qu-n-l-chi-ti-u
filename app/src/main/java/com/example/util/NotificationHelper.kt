@@ -11,8 +11,8 @@ import androidx.core.content.ContextCompat
 
 object NotificationHelper {
   private const val CHANNEL_ID = "budget_alerts_channel"
-  private const val CHANNEL_NAME = "Automated Budget Alerts"
-  private const val CHANNEL_DESC = "Notifications for category and monthly budget thresholds"
+  private const val CHANNEL_NAME = "Cảnh báo ngân sách"
+  private const val CHANNEL_DESC = "Thông báo khi chi tiêu chạm ngưỡng hoặc vượt ngân sách tháng"
 
   fun createNotificationChannel(context: Context) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -48,17 +48,17 @@ object NotificationHelper {
     }
 
     val title = if (isExceeded) {
-      "🚨 Budget Exceeded: $category"
+      "🚨 Vượt ngân sách: $category"
     } else {
-      "⚠️ Budget Alert: $category at $percentage%"
+      "⚠️ $category đã dùng $percentage% ngân sách"
     }
 
     val formattedSpent = CurrencyUtils.formatCurrency(spent)
     val formattedLimit = CurrencyUtils.formatCurrency(limit)
     val text = if (isExceeded) {
-      "You have spent $formattedSpent of your $formattedLimit budget ($percentage%)."
+      "Bạn đã chi $formattedSpent / $formattedLimit ($percentage%)."
     } else {
-      "You have reached $percentage% of your $formattedLimit budget ($formattedSpent spent)."
+      "Đã chi $formattedSpent, đạt $percentage% hạn mức $formattedLimit."
     }
 
     val builder = NotificationCompat.Builder(context, CHANNEL_ID)

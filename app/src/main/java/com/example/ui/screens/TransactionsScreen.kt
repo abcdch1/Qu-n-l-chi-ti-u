@@ -94,7 +94,7 @@ fun TransactionsScreen(
           verticalAlignment = Alignment.CenterVertically
         ) {
           Text(
-            text = "Transactions",
+            text = "Giao dịch",
             fontSize = 22.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface
@@ -115,7 +115,7 @@ fun TransactionsScreen(
             ) {
               Icon(
                 imageVector = Icons.Default.TableChart,
-                contentDescription = "Google Sheets Sync",
+                contentDescription = "Đồng bộ Google Sheet",
                 tint = if (syncState?.isConnected == true) Color(0xFF0F9D58)
                 else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp)
@@ -138,7 +138,7 @@ fun TransactionsScreen(
               ) {
                 Icon(
                   imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                  contentDescription = "Previous month",
+                  contentDescription = "Tháng trước",
                   modifier = Modifier.size(16.dp)
                 )
               }
@@ -156,7 +156,7 @@ fun TransactionsScreen(
               ) {
                 Icon(
                   imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                  contentDescription = "Next month",
+                  contentDescription = "Tháng sau",
                   modifier = Modifier.size(16.dp)
                 )
               }
@@ -170,14 +170,14 @@ fun TransactionsScreen(
         OutlinedTextField(
           value = uiState.searchQuery,
           onValueChange = onSearchChanged,
-          placeholder = { Text("Search transactions, notes, categories...") },
+          placeholder = { Text("Tìm giao dịch, ghi chú, danh mục...") },
           leadingIcon = {
             Icon(Icons.Default.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
           },
           trailingIcon = {
             if (uiState.searchQuery.isNotEmpty()) {
               IconButton(onClick = { onSearchChanged("") }) {
-                Icon(Icons.Default.Clear, contentDescription = "Clear search")
+                Icon(Icons.Default.Clear, contentDescription = "Xoá tìm kiếm")
               }
             }
           },
@@ -189,27 +189,27 @@ fun TransactionsScreen(
         )
       }
 
-      // Filter Tabs (All / Expenses / Income)
+      // Bộ lọc: Tất cả / Khoản chi / Khoản thu
       item {
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
           FilterPill(
-            title = "All (${uiState.filteredTransactions.size})",
+            title = "Tất cả (${uiState.filteredTransactions.size})",
             isSelected = uiState.filterType == null,
             onClick = { onFilterTypeChanged(null) },
             modifier = Modifier.weight(1f)
           )
           FilterPill(
-            title = "Expenses",
+            title = "Khoản chi",
             isSelected = uiState.filterType == TransactionType.EXPENSE,
             onClick = { onFilterTypeChanged(TransactionType.EXPENSE) },
             selectedColor = ExpenseRed,
             modifier = Modifier.weight(1f)
           )
           FilterPill(
-            title = "Income",
+            title = "Khoản thu",
             isSelected = uiState.filterType == TransactionType.INCOME,
             onClick = { onFilterTypeChanged(TransactionType.INCOME) },
             selectedColor = IncomeGreen,
@@ -218,7 +218,7 @@ fun TransactionsScreen(
         }
       }
 
-      // Category Filter Chips
+      // Lọc theo danh mục
       item {
         LazyRow(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -226,7 +226,7 @@ fun TransactionsScreen(
         ) {
           item {
             FilterChip(
-              text = "All Categories",
+              text = "Tất cả danh mục",
               isSelected = uiState.filterCategory == null,
               onClick = { onFilterCategoryChanged(null) }
             )
@@ -234,7 +234,7 @@ fun TransactionsScreen(
 
           items(CategoryConstants.ALL_CATEGORIES) { cat ->
             FilterChip(
-              text = cat.name,
+              text = CategoryConstants.displayName(cat.name),
               isSelected = uiState.filterCategory == cat.name,
               onClick = {
                 onFilterCategoryChanged(if (uiState.filterCategory == cat.name) null else cat.name)
@@ -244,7 +244,7 @@ fun TransactionsScreen(
         }
       }
 
-      // List or Empty state
+      // Danh sách hoặc trạng thái trống
       if (uiState.filteredTransactions.isEmpty()) {
         item {
           Card(
@@ -268,14 +268,14 @@ fun TransactionsScreen(
               )
               Spacer(modifier = Modifier.height(12.dp))
               Text(
-                text = "No matching transactions",
+                text = "Không có giao dịch phù hợp",
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
               )
               Spacer(modifier = Modifier.height(4.dp))
               Text(
-                text = "Try adjusting your filters or record a new expense.",
+                text = "Hãy thử đổi bộ lọc hoặc ghi một khoản chi mới.",
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
               )
@@ -297,7 +297,7 @@ fun TransactionsScreen(
       }
     }
 
-    // Floating Action Button
+    // Nút thêm giao dịch
     FloatingActionButton(
       onClick = onAddTransactionClicked,
       modifier = Modifier
@@ -308,16 +308,16 @@ fun TransactionsScreen(
       contentColor = Color.White,
       shape = RoundedCornerShape(16.dp)
     ) {
-      Icon(Icons.Default.Add, contentDescription = "Add Transaction")
+      Icon(Icons.Default.Add, contentDescription = "Thêm giao dịch")
     }
   }
 
-  // Delete Confirmation Dialog
+  // Hộp thoại xác nhận xoá
   transactionToDelete?.let { tx ->
     AlertDialog(
       onDismissRequest = { transactionToDelete = null },
-      title = { Text("Delete Transaction") },
-      text = { Text("Are you sure you want to delete '${tx.title}' for ${CurrencyUtils.formatCurrency(tx.amount)}?") },
+      title = { Text("Xoá giao dịch") },
+      text = { Text("Bạn có chắc muốn xoá giao dịch \"${tx.title}\" (${CurrencyUtils.formatCurrency(tx.amount)})?") },
       confirmButton = {
         TextButton(
           onClick = {
@@ -326,12 +326,12 @@ fun TransactionsScreen(
           },
           colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = ExpenseRed)
         ) {
-          Text("Delete", fontWeight = FontWeight.Bold)
+          Text("Xoá", fontWeight = FontWeight.Bold)
         }
       },
       dismissButton = {
         TextButton(onClick = { transactionToDelete = null }) {
-          Text("Cancel")
+          Text("Huỷ")
         }
       }
     )
@@ -423,7 +423,7 @@ fun TransactionDetailedCard(
         ) {
           Icon(
             imageVector = catInfo.icon,
-            contentDescription = catInfo.name,
+            contentDescription = CategoryConstants.displayName(catInfo.name),
             tint = catInfo.color,
             modifier = Modifier.size(20.dp)
           )
@@ -440,7 +440,7 @@ fun TransactionDetailedCard(
           )
           Spacer(modifier = Modifier.height(2.dp))
           Text(
-            text = "${transaction.category} • ${DateUtils.formatDateTime(transaction.timestamp)}",
+            text = "${CategoryConstants.displayName(transaction.category)} • ${DateUtils.formatDateTime(transaction.timestamp)}",
             fontSize = 11.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
           )
@@ -487,7 +487,7 @@ fun TransactionDetailedCard(
             .padding(horizontal = 8.dp, vertical = 3.dp)
         ) {
           Text(
-            text = transaction.paymentMethod,
+            text = CategoryConstants.displayName(transaction.paymentMethod),
             fontSize = 10.sp,
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -498,7 +498,7 @@ fun TransactionDetailedCard(
           IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
             Icon(
               imageVector = Icons.Default.Edit,
-              contentDescription = "Edit",
+              contentDescription = "Sửa",
               tint = MaterialTheme.colorScheme.onSurfaceVariant,
               modifier = Modifier.size(16.dp)
             )
@@ -506,7 +506,7 @@ fun TransactionDetailedCard(
           IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
             Icon(
               imageVector = Icons.Default.Delete,
-              contentDescription = "Delete",
+              contentDescription = "Xoá",
               tint = ExpenseRed.copy(alpha = 0.8f),
               modifier = Modifier.size(16.dp)
             )

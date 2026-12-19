@@ -50,7 +50,7 @@ fun CategoryDonutChart(
       contentAlignment = Alignment.Center
     ) {
       Text(
-        text = "No expenses recorded this month",
+        text = "Chưa có khoản chi nào trong tháng này",
         fontSize = 14.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant
       )
@@ -59,9 +59,16 @@ fun CategoryDonutChart(
   }
 
   val sortedEntries = remember(categorySpendMap) {
-    categorySpendMap.entries
-      .sortedByDescending { it.value }
-      .take(6)
+    // Tối đa 6 lát: 5 danh mục lớn nhất + gộp phần còn lại vào "Khác", để vòng tròn luôn đủ 100%.
+    val sorted = categorySpendMap.entries.sortedByDescending { it.value }
+    if (sorted.size <= 6) {
+      sorted
+    } else {
+      val merged = LinkedHashMap<String, Double>()
+      sorted.take(5).forEach { merged[it.key] = it.value }
+      merged.merge("Other", sorted.drop(5).sumOf { it.value }, Double::plus)
+      merged.entries.toList()
+    }
   }
 
   // Animation for progress sweep
@@ -112,7 +119,7 @@ fun CategoryDonutChart(
 
       Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
-          text = "Total Spent",
+          text = "Tổng chi",
           fontSize = 11.sp,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           fontWeight = FontWeight.Medium
@@ -150,7 +157,7 @@ fun CategoryDonutChart(
           )
           Spacer(modifier = Modifier.width(6.dp))
           Text(
-            text = "${catInfo.name} (${percent.toInt()}%)",
+            text = "${CategoryConstants.displayName(catInfo.name)} (${percent.toInt()}%)",
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.Medium

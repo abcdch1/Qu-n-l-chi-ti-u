@@ -48,23 +48,26 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.model.BudgetEntity
 import com.example.data.model.TransactionEntity
+import com.example.data.remote.StorageMode
 import com.example.ui.FinanceViewModel
 import com.example.ui.components.AddEditBudgetDialog
 import com.example.ui.components.AddEditTransactionSheet
 import com.example.ui.components.GoogleSheetSyncModal
+import com.example.ui.components.StorageModeDialog
 import com.example.ui.screens.AnalyticsScreen
 import com.example.ui.screens.BudgetsScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.TransactionsScreen
 import com.example.ui.theme.AlertDangerRed
 import com.example.ui.theme.MyApplicationTheme
+import com.example.util.CategoryConstants
 import kotlinx.coroutines.launch
 
 sealed class NavigationTab(val index: Int, val title: String, val icon: ImageVector, val tag: String) {
-  object Overview : NavigationTab(0, "Overview", Icons.Default.Dashboard, "tab_overview")
-  object Transactions : NavigationTab(1, "Transactions", Icons.Default.ReceiptLong, "tab_transactions")
-  object Budgets : NavigationTab(2, "Budgets", Icons.Default.NotificationsActive, "tab_budgets")
-  object Analytics : NavigationTab(3, "Analytics", Icons.Default.Insights, "tab_analytics")
+  object Overview : NavigationTab(0, "Tổng quan", Icons.Default.Dashboard, "tab_overview")
+  object Transactions : NavigationTab(1, "Giao dịch", Icons.Default.ReceiptLong, "tab_transactions")
+  object Budgets : NavigationTab(2, "Ngân sách", Icons.Default.NotificationsActive, "tab_budgets")
+  object Analytics : NavigationTab(3, "Phân tích", Icons.Default.Insights, "tab_analytics")
 }
 
 class MainActivity : ComponentActivity() {
@@ -195,11 +198,7 @@ fun FinanceApp(viewModel: FinanceViewModel = viewModel()) {
           onDeleteTransactionClicked = { tx ->
             viewModel.deleteTransaction(tx) { success, msg ->
               scope.launch {
-                val feedback = if (success && sheetSyncState.isRealtimeSyncEnabled && sheetSyncState.scriptUrl.isNotBlank()) {
-                  "Deleted '${tx.title}' (Synced to Google Sheet)"
-                } else {
-                  "Deleted '${tx.title}' from Room DB"
-                }
+                val feedback = if (success) "Đã xoá '${tx.title}' • $msg" else msg
                 snackbarHostState.showSnackbar(feedback)
               }
             }
@@ -212,7 +211,7 @@ fun FinanceApp(viewModel: FinanceViewModel = viewModel()) {
           onResetDemoData = {
             viewModel.resetToDemoData()
             scope.launch {
-              snackbarHostState.showSnackbar("Sample data reset")
+              snackbarHostState.showSnackbar("Đã nạp lại dữ liệu mẫu")
             }
           }
         )
@@ -232,24 +231,16 @@ fun FinanceApp(viewModel: FinanceViewModel = viewModel()) {
         },
         onSave = { tx ->
           if (transactionToEdit != null) {
-            viewModel.updateTransaction(tx) { success, msg ->
+            viewModel.updateTransaction(tx, context) { success, msg ->
               scope.launch {
-                val feedback = if (success && sheetSyncState.isRealtimeSyncEnabled && sheetSyncState.scriptUrl.isNotBlank()) {
-                  "Updated '${tx.title}' • Synced to Google Sheet"
-                } else {
-                  "Updated '${tx.title}' in Room DB"
-                }
+                val feedback = if (success) "Đã cập nhật '${tx.title}' • $msg" else msg
                 snackbarHostState.showSnackbar(feedback)
               }
             }
           } else {
             viewModel.addTransaction(tx, context) { success, msg ->
               scope.launch {
-                val feedback = if (success && sheetSyncState.isRealtimeSyncEnabled && sheetSyncState.scriptUrl.isNotBlank()) {
-                  "Saved '${tx.title}' • Stored in Room & Google Sheet!"
-                } else {
-                  "Saved '${tx.title}' to Room DB"
-                }
+                val feedback = if (success) "Đã lưu '${tx.title}' • $msg" else msg
                 snackbarHostState.showSnackbar(feedback)
               }
             }
@@ -258,7 +249,8 @@ fun FinanceApp(viewModel: FinanceViewModel = viewModel()) {
           transactionToEdit = null
         },
         onSimulateAlert = { cat, amt ->
-          viewModel.calculateSimulatedAlert(cat, amt)
+          // Khi sửa, loại giao dịch cũ ra khỏi tổng chi để không cộng trùng.
+          viewModel.calculateSimulatedAlert(cat, amt, transactionToEdit?.id)
         }
       )
     }
@@ -270,7 +262,7 @@ fun FinanceApp(viewModel: FinanceViewModel = viewModel()) {
         onDismiss = { isAddBudgetOpen = false },
         onSave = { category, limit, threshold ->
           viewModel.addOrUpdateBudget(category, limit, threshold)
-          scope.launch { snackbarHostState.showSnackbar("Budget set for $category") }
+          scope.launch { snackbarHostState.showSnackbar("Đã đặt ngân sách cho ${CategoryConstants.displayName(category)}") }
           isAddBudgetOpen = false
         }
       )
@@ -283,24 +275,34 @@ fun FinanceApp(viewModel: FinanceViewModel = viewModel()) {
         onDismiss = { budgetToEdit = null },
         onSave = { category, limit, threshold ->
           viewModel.addOrUpdateBudget(category, limit, threshold)
-          scope.launch { snackbarHostState.showSnackbar("Updated budget for $category") }
+          scope.launch { snackbarHostState.showSnackbar("Đã cập nhật ngân sách ${CategoryConstants.displayName(category)}") }
           budgetToEdit = null
         },
         onDelete = {
           viewModel.deleteBudget(it)
-          scope.launch { snackbarHostState.showSnackbar("Deleted budget for ${it.category}") }
+          scope.launch { snackbarHostState.showSnackbar("Đã xoá ngân sách ${CategoryConstants.displayName(it.category)}") }
           budgetToEdit = null
         }
       )
     }
 
-    // Google Sheets Cloud API Real-Time Sync Modal
+    // Lần mở app đầu tiên: hỏi nơi lưu dữ liệu. Chọn Google thì mở luôn hướng dẫn kết nối.
+    if (!sheetSyncState.hasChosenStorageMode) {
+      StorageModeDialog(
+        onConfirm = { mode ->
+          viewModel.setStorageMode(mode)
+          if (mode == StorageMode.GOOGLE_SHEET) isGoogleSheetSyncOpen = true
+        }
+      )
+    }
+
+    // Lưu trữ & Đồng bộ Google Sheet
     if (isGoogleSheetSyncOpen) {
       GoogleSheetSyncModal(
         syncState = sheetSyncState,
         onDismiss = { isGoogleSheetSyncOpen = false },
         onUpdateUrl = { viewModel.updateGoogleSheetUrl(it) },
-        onToggleAutoSync = { viewModel.toggleGoogleSheetAutoSync(it) },
+        onSelectStorageMode = { viewModel.setStorageMode(it) },
         onTestConnection = { url, cb -> viewModel.testGoogleSheetConnection(url, cb) },
         onSyncAll = { cb -> viewModel.syncAllToGoogleSheet(cb) },
         onPullFromSheet = { cb -> viewModel.pullFromGoogleSheet(cb) },
@@ -320,6 +322,6 @@ fun Greeting(name: String, modifier: Modifier = Modifier) {
 @Composable
 fun FinanceAppPreview() {
   MyApplicationTheme {
-    Greeting("Finance Tracker")
+    Greeting("Quản lý chi tiêu")
   }
 }

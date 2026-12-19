@@ -1,34 +1,40 @@
 package com.example.data.remote
 
 /**
- * Provides the complete, production-ready Google Apps Script source code
- * that users can copy and paste directly into Google Sheets (Extensions > Apps Script).
- *
- * It creates a REST API with GET and POST handlers to support real-time
- * storage, deletion, and two-way sync with the Android Room DB.
+ * Mã nguồn Google Apps Script để người dùng dán vào Google Sheet của chính mình
+ * (Tiện ích mở rộng > Apps Script). Script tạo API GET/POST để lưu, xoá và đồng bộ hai chiều
+ * với Room DB trên điện thoại.
  */
 object GoogleSheetScriptTemplate {
 
-  const val DEFAULT_DEMO_URL = "https://script.google.com/macros/s/AKfycbwfI_vg3pq-Lj5sa8QAFgBALBLE-sDR4zbgJGLX2OIJ97fseHq452l9OeE9PAIYIjZduw/exec"
+  /** Mở trang tạo Google Sheet trống mới (lưu trong Google Drive của người dùng). */
+  const val NEW_SHEET_URL = "https://sheets.new"
+
+  /**
+   * Link "tạo bản sao" của một Google Sheet mẫu đã có sẵn script này, dạng
+   * https://docs.google.com/spreadsheets/d/<ID>/copy  (Sheet mẫu phải chia sẻ "Bất kỳ ai có link đều xem được").
+   * Để trống thì nút "Tạo bản sao Sheet mẫu" sẽ ẩn và người dùng làm theo cách thủ công.
+   * Lưu ý: bản sao có sẵn script nhưng KHÔNG có bản Deploy, người dùng vẫn phải Deploy một lần.
+   */
+  const val TEMPLATE_SHEET_COPY_URL = ""
 
   val APPS_SCRIPT_CODE = """
 /**
  * ===================================================================
- * Personal Finance Tracker - Real-time Google Sheet Web API
- * Created for: chinmay.moharana99@gmail.com
+ * Quản lý chi tiêu - Google Sheet Web API (đồng bộ thời gian thực)
  * ===================================================================
- * Quick 6-Step Setup Instructions:
- * 1. Log in to Google with chinmay.moharana99@gmail.com
- * 2. Open https://sheets.new (create a new Google Sheet)
- * 3. In the menu: Extensions > Apps Script
- * 4. Replace Code.gs with THIS entire script & click Save (disk icon)
- * 5. Click 'Deploy' > 'New deployment'
+ * Cài đặt (6 bước):
+ * 1. Đăng nhập tài khoản Google của bạn.
+ * 2. Mở https://sheets.new để tạo Google Sheet mới.
+ * 3. Menu: Tiện ích mở rộng (Extensions) > Apps Script.
+ * 4. Xoá nội dung Code.gs, dán TOÀN BỘ script này vào rồi bấm Lưu.
+ * 5. Bấm 'Deploy' > 'New deployment':
  *    - Type: 'Web app'
- *    - Description: Finance Tracker Sync API
- *    - Execute as: 'Me (chinmay.moharana99@gmail.com)'
+ *    - Execute as: 'Me' (chính bạn)
  *    - Who has access: 'Anyone'
- * 6. Click 'Deploy', grant permission for chinmay.moharana99@gmail.com,
- *    and copy the Web App URL into the Android Finance app.
+ * 6. Bấm 'Deploy', cấp quyền, rồi chép URL Web App (kết thúc bằng /exec)
+ *    vào ứng dụng Quản lý chi tiêu.
+ * Lưu ý: ai có URL này đều ghi/đọc được Sheet, đừng chia sẻ URL.
  * ===================================================================
  */
 
@@ -40,7 +46,7 @@ function doGet(e) {
     if (action === 'ping' || action === 'test') {
       return respondJson({
         status: 'success',
-        message: 'Google Sheets API is online and connected!',
+        message: 'Kết nối Google Sheet thành công',
         spreadsheetName: SpreadsheetApp.getActiveSpreadsheet().getName(),
         timestamp: new Date().toISOString()
       });
@@ -52,12 +58,18 @@ function doGet(e) {
     const txData = txSheet.getDataRange().getValues();
     
     const transactions = [];
-    // Skip header row
+    // Bỏ qua dòng tiêu đề
     for (let i = 1; i < txData.length; i++) {
       const row = txData[i];
-      if (row[0] === '' && row[2] === '') continue; // Skip empty rows
+      if (row[0] === '' && row[2] === '') continue; // Bỏ dòng trống
+      let id = Number(row[0]) || 0;
+      if (id === 0) {
+        // Dòng nhập tay trên Sheet chưa có ID: cấp ID cố định để lần tải sau không bị nhân bản.
+        id = Date.now() * 10 + i;
+        txSheet.getRange(i + 1, 1).setValue(id);
+      }
       transactions.push({
-        id: Number(row[0]) || 0,
+        id: id,
         dateFormatted: String(row[1] || ''),
         title: String(row[2] || ''),
         amount: Number(row[3]) || 0,
@@ -65,7 +77,9 @@ function doGet(e) {
         category: String(row[5] || 'General'),
         paymentMethod: String(row[6] || 'Card'),
         note: String(row[7] || ''),
-        timestamp: row[8] ? new Date(row[8]).getTime() : Date.now()
+        // Cột J (index 9) là thời điểm giao dịch dạng epoch ms. Cột I chỉ là "lần đồng bộ cuối",
+        // KHÔNG được dùng làm ngày giao dịch.
+        timestamp: Number(row[9]) || (row[1] instanceof Date ? row[1].getTime() : 0)
       });
     }
 
@@ -123,7 +137,8 @@ function doPost(e) {
         tx.category,
         tx.paymentMethod || 'Cash',
         tx.note || '',
-        new Date().toISOString()
+        new Date().toISOString(),
+        Number(tx.timestamp) || Date.now()
       ];
 
       if (rowIndex > 0) {
@@ -136,7 +151,7 @@ function doPost(e) {
 
       return respondJson({
         status: 'success',
-        message: 'Transaction saved to Google Sheet',
+        message: 'Đã lưu giao dịch lên Google Sheet',
         transactionId: tx.id,
         action: rowIndex > 0 ? 'UPDATED' : 'INSERTED',
         timestamp: new Date().toISOString()
@@ -159,7 +174,7 @@ function doPost(e) {
 
       return respondJson({
         status: 'success',
-        message: deleted ? 'Transaction deleted from Google Sheet' : 'Row not found',
+        message: deleted ? 'Đã xoá giao dịch trên Google Sheet' : 'Không tìm thấy dòng trên Sheet',
         deleted: deleted
       });
     }
@@ -184,14 +199,15 @@ function doPost(e) {
           tx.category,
           tx.paymentMethod || 'Card',
           tx.note || '',
-          new Date().toISOString()
+          new Date().toISOString(),
+          Number(tx.timestamp) || Date.now()
         ]);
         txSheet.getRange(2, 1, rows.length, rows[0].length).setValues(rows);
       }
 
       return respondJson({
         status: 'success',
-        message: 'Full sync complete: ' + transactions.length + ' transactions stored',
+        message: 'Đã đồng bộ ' + transactions.length + ' giao dịch lên Google Sheet',
         count: transactions.length,
         timestamp: new Date().toISOString()
       });
@@ -223,12 +239,15 @@ function getOrCreateSheet(ss, sheetName, headers) {
     for (let c = 1; c <= headers.length; c++) {
       sheet.setColumnWidth(c, 140);
     }
+  } else if (sheet.getLastColumn() < headers.length) {
+    // Sheet tạo bởi bản cũ (9 cột): bổ sung tiêu đề cột mới.
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
   }
   return sheet;
 }
 
 function getTransactionHeaders() {
-  return ['ID', 'Date', 'Title', 'Amount', 'Type', 'Category', 'Payment Method', 'Note', 'Last Synced'];
+  return ['ID', 'Ngày', 'Tiêu đề', 'Số tiền', 'Loại', 'Danh mục', 'Phương thức', 'Ghi chú', 'Đồng bộ lúc', 'Timestamp'];
 }
 
 function formatDate(d) {

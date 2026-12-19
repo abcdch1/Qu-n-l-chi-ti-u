@@ -54,6 +54,11 @@ class FinanceRepository(
   suspend fun deleteTransactionById(id: Long) =
     transactionDao.deleteTransactionById(id)
 
+  suspend fun getBudgetsSnapshot(): List<BudgetEntity> = budgetDao.getAllBudgets().first()
+
+  suspend fun getBudgetByCategory(category: String): BudgetEntity? =
+    budgetDao.getBudgetByCategory(category)
+
   suspend fun insertBudget(budget: BudgetEntity): Long =
     budgetDao.insertBudget(budget)
 
@@ -66,6 +71,7 @@ class FinanceRepository(
   suspend fun deleteBudgetById(id: Long) =
     budgetDao.deleteBudgetById(id)
 
+  /** Chỉ gọi ở lần chạy ĐẦU TIÊN (ViewModel kiểm tra cờ), để dữ liệu mẫu không tự quay lại sau khi người dùng xoá. */
   suspend fun seedInitialDataIfEmpty() {
     val existingBudgets = budgetDao.getAllBudgets().first()
     if (existingBudgets.isEmpty()) {

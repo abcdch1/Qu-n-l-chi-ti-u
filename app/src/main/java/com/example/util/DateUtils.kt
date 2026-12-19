@@ -5,19 +5,28 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+/**
+ * Tiện ích ngày tháng theo định dạng Việt Nam.
+ * SimpleDateFormat không an toàn đa luồng nên mỗi lần gọi tạo một formatter mới.
+ */
 object DateUtils {
-  private val dateFormat = SimpleDateFormat("MMM d, yyyy", Locale.US)
-  private val dateTimeFormat = SimpleDateFormat("MMM d, yyyy • h:mm a", Locale.US)
-  private val monthYearFormat = SimpleDateFormat("MMMM yyyy", Locale.US)
-  private val shortDateFormat = SimpleDateFormat("MMM d", Locale.US)
+  private val VI_LOCALE: Locale = Locale("vi", "VN")
 
-  fun formatDate(timestamp: Long): String = dateFormat.format(Date(timestamp))
+  private fun fmt(pattern: String) = SimpleDateFormat(pattern, VI_LOCALE)
 
-  fun formatDateTime(timestamp: Long): String = dateTimeFormat.format(Date(timestamp))
+  /** 19/12/2026 */
+  fun formatDate(timestamp: Long): String = fmt("dd/MM/yyyy").format(Date(timestamp))
 
-  fun formatMonthYear(timestamp: Long): String = monthYearFormat.format(Date(timestamp))
+  /** 19/12/2026 • 14:30 */
+  fun formatDateTime(timestamp: Long): String = fmt("dd/MM/yyyy • HH:mm").format(Date(timestamp))
 
-  fun formatShortDate(timestamp: Long): String = shortDateFormat.format(Date(timestamp))
+  /** Tháng 12/2026 */
+  fun formatMonthYear(timestamp: Long): String = "Tháng " + fmt("M/yyyy").format(Date(timestamp))
+
+  /** 19/12 */
+  fun formatShortDate(timestamp: Long): String = fmt("dd/MM").format(Date(timestamp))
+
+  fun formatFullDate(timestamp: Long): String = formatDateTime(timestamp)
 
   fun isCurrentMonth(timestamp: Long): Boolean {
     val now = Calendar.getInstance()
@@ -26,9 +35,12 @@ object DateUtils {
       now.get(Calendar.MONTH) == check.get(Calendar.MONTH)
   }
 
-  fun getCurrentMonthRange(): Pair<Long, Long> {
+  /** Khoảng [đầu tháng, cuối tháng] của tháng lệch [monthOffset] so với tháng hiện tại. */
+  fun getMonthRange(monthOffset: Int = 0): Pair<Long, Long> {
     val cal = Calendar.getInstance()
+    // Đặt về ngày 1 trước khi cộng tháng để tránh lỗi 31/01 + 1 tháng.
     cal.set(Calendar.DAY_OF_MONTH, 1)
+    cal.add(Calendar.MONTH, monthOffset)
     cal.set(Calendar.HOUR_OF_DAY, 0)
     cal.set(Calendar.MINUTE, 0)
     cal.set(Calendar.SECOND, 0)
@@ -41,15 +53,17 @@ object DateUtils {
     cal.set(Calendar.SECOND, 59)
     cal.set(Calendar.MILLISECOND, 999)
     val end = cal.timeInMillis
-
     return Pair(start, end)
   }
 
+  fun getCurrentMonthRange(): Pair<Long, Long> = getMonthRange(0)
+
+  /** Số ngày còn lại trong tháng, TÍNH CẢ hôm nay (ngày cuối tháng -> 1). */
   fun getDaysRemainingInCurrentMonth(): Int {
     val cal = Calendar.getInstance()
     val totalDays = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
     val currentDay = cal.get(Calendar.DAY_OF_MONTH)
-    return (totalDays - currentDay).coerceAtLeast(1)
+    return (totalDays - currentDay + 1).coerceAtLeast(1)
   }
 
   fun getTotalDaysInCurrentMonth(): Int {
@@ -59,6 +73,4 @@ object DateUtils {
   fun getCurrentDayOfMonth(): Int {
     return Calendar.getInstance().get(Calendar.DAY_OF_MONTH)
   }
-
-  fun formatFullDate(timestamp: Long): String = dateTimeFormat.format(Date(timestamp))
 }

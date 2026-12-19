@@ -84,4 +84,13 @@ interface TransactionDao {
 
   @Query("DELETE FROM transactions")
   suspend fun clearAll()
+
+  @Query("DELETE FROM transactions WHERE transferId = :transferId")
+  suspend fun deleteByTransferId(transferId: Long)
+
+  @Query("SELECT DISTINCT transferId FROM transactions WHERE walletId = :walletId AND transferId IS NOT NULL")
+  suspend fun getTransferIdsOfWallet(walletId: Long): List<Long>
+
+  @Query("DELETE FROM transactions WHERE walletId = :walletId")
+  suspend fun deleteByWallet(walletId: Long)
 }

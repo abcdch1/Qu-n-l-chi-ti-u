@@ -12,9 +12,40 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
-class GoogleSheetsApiClient {
+/** Một dòng giao dịch đọc từ Google Sheet, kèm ID/tên ví như trên Sheet (app sẽ khớp lại với ví trên máy). */
+data class RemoteTransaction(
+  val transaction: TransactionEntity,
+  val walletId: Long,
+  val walletName: String
+)
+
+/**
+ * Gọi Apps Script Web App. [secretKey] là khoá bí mật gửi kèm mọi yêu cầu: script chỉ chấp nhận
+ * yêu cầu có đúng khoá, nên người khác biết URL cũng không đọc/ghi được Sheet.
+ */
+class GoogleSheetsApiClient(private val secretKey: () -> String = { "" }) {
+
+  /** URL GET kèm action và khoá. */
+  private fun getUrl(scriptUrl: String, action: String): String {
+    val key = URLEncoder.encode(secretKey(), "UTF-8")
+    val sep = if (scriptUrl.contains("?")) "&" else "?"
+    return "$scriptUrl${sep}action=$action&key=$key"
+  }
+
+  /** Thân POST dạng JSON, tự thêm khoá. */
+  private fun jsonBody(payload: JSONObject) =
+    payload.put("key", secretKey()).toString().toRequestBody(jsonMediaType)
+
+  /** Apps Script trả HTTP 200 kể cả khi lỗi (vd sai khoá): đọc "status" trong JSON. */
+  private fun scriptErrorOrNull(bodyString: String): String? = try {
+    val json = JSONObject(bodyString)
+    if (json.optString("status") == "error") json.optString("message", "Apps Script báo lỗi") else null
+  } catch (e: Exception) {
+    null
+  }
 
   private val client: OkHttpClient = OkHttpClient.Builder()
     .connectTimeout(20, TimeUnit.SECONDS)
@@ -62,7 +93,7 @@ class GoogleSheetsApiClient {
     }
 
     try {
-      val testUrl = if (scriptUrl.contains("?")) "$scriptUrl&action=ping" else "$scriptUrl?action=ping"
+      val testUrl = getUrl(scriptUrl, "ping")
       val request = Request.Builder()
         .url(testUrl)
         .get()
@@ -106,7 +137,8 @@ class GoogleSheetsApiClient {
    */
   suspend fun storeTransactionRealtime(
     scriptUrl: String,
-    transaction: TransactionEntity
+    transaction: TransactionEntity,
+    walletName: String
   ): Result<String> = withContext(Dispatchers.IO) {
     if (scriptUrl.isBlank()) {
       return@withContext Result.failure(IllegalArgumentException("Chưa cấu hình URL Apps Script"))
@@ -123,6 +155,9 @@ class GoogleSheetsApiClient {
         put("timestamp", transaction.timestamp)
         put("dateFormatted", DateUtils.formatFullDate(transaction.timestamp))
         put("note", transaction.note)
+        put("walletId", transaction.walletId)
+        put("walletName", walletName)
+        put("transferId", transaction.transferId ?: JSONObject.NULL)
       }
 
       val payload = JSONObject().apply {
@@ -130,7 +165,7 @@ class GoogleSheetsApiClient {
         put("transaction", txJson)
       }
 
-      val body = payload.toString().toRequestBody(jsonMediaType)
+      val body = jsonBody(payload)
       val request = Request.Builder()
         .url(scriptUrl)
         .post(body)
@@ -179,7 +214,7 @@ class GoogleSheetsApiClient {
         put("id", transactionId)
       }
 
-      val body = payload.toString().toRequestBody(jsonMediaType)
+      val body = jsonBody(payload)
       val request = Request.Builder()
         .url(scriptUrl)
         .post(body)
@@ -190,6 +225,7 @@ class GoogleSheetsApiClient {
         val bodyString = response.body?.string().orEmpty()
         htmlErrorOrNull(bodyString)?.let { return@withContext Result.failure(IOException(it)) }
 
+        scriptErrorOrNull(bodyString)?.let { return@withContext Result.failure(IOException(it)) }
         if (response.isSuccessful) {
           Result.success("Đã xoá trên Google Sheet")
         } else {
@@ -206,7 +242,8 @@ class GoogleSheetsApiClient {
    */
   suspend fun syncAllTransactions(
     scriptUrl: String,
-    transactions: List<TransactionEntity>
+    transactions: List<TransactionEntity>,
+    walletNameOf: (Long) -> String
   ): Result<String> = withContext(Dispatchers.IO) {
     if (scriptUrl.isBlank()) {
       return@withContext Result.failure(IllegalArgumentException("Chưa cấu hình URL Apps Script"))
@@ -225,6 +262,9 @@ class GoogleSheetsApiClient {
           put("timestamp", tx.timestamp)
           put("dateFormatted", DateUtils.formatFullDate(tx.timestamp))
           put("note", tx.note)
+          put("walletId", tx.walletId)
+          put("walletName", walletNameOf(tx.walletId))
+          put("transferId", tx.transferId ?: JSONObject.NULL)
         }
         txArray.put(obj)
       }
@@ -234,7 +274,7 @@ class GoogleSheetsApiClient {
         put("transactions", txArray)
       }
 
-      val body = payload.toString().toRequestBody(jsonMediaType)
+      val body = jsonBody(payload)
       val request = Request.Builder()
         .url(scriptUrl)
         .post(body)
@@ -245,6 +285,7 @@ class GoogleSheetsApiClient {
         val bodyString = response.body?.string().orEmpty()
         htmlErrorOrNull(bodyString)?.let { return@withContext Result.failure(IOException(it)) }
 
+        scriptErrorOrNull(bodyString)?.let { return@withContext Result.failure(IOException(it)) }
         if (response.isSuccessful) {
           Result.success("Đã đồng bộ ${transactions.size} giao dịch lên Google Sheet")
         } else {
@@ -261,13 +302,13 @@ class GoogleSheetsApiClient {
    */
   suspend fun fetchRemoteTransactions(
     scriptUrl: String
-  ): Result<List<TransactionEntity>> = withContext(Dispatchers.IO) {
+  ): Result<List<RemoteTransaction>> = withContext(Dispatchers.IO) {
     if (scriptUrl.isBlank()) {
       return@withContext Result.failure(IllegalArgumentException("Chưa cấu hình URL Apps Script"))
     }
 
     try {
-      val url = if (scriptUrl.contains("?")) "$scriptUrl&action=fetch" else "$scriptUrl?action=fetch"
+      val url = getUrl(scriptUrl, "fetch")
       val request = Request.Builder()
         .url(url)
         .get()
@@ -287,7 +328,7 @@ class GoogleSheetsApiClient {
           return@withContext Result.failure(IOException(json.optString("message", "Apps Script báo lỗi")))
         }
         val transactionsArray = json.optJSONArray("transactions") ?: JSONArray()
-        val list = mutableListOf<TransactionEntity>()
+        val list = mutableListOf<RemoteTransaction>()
 
         for (i in 0 until transactionsArray.length()) {
           val item = transactionsArray.getJSONObject(i)
@@ -304,9 +345,15 @@ class GoogleSheetsApiClient {
           val rawTimestamp = item.optLong("timestamp", 0L)
           val timestamp = if (rawTimestamp > 0) rawTimestamp else System.currentTimeMillis()
           val note = item.optString("note", "")
+          val walletId = item.optLong("walletId", 0L)
+          val walletName = item.optString("walletName", "").let { if (it == "null") "" else it }
+          val transferId = item.optLong("transferId", 0L).takeIf { it > 0 }
 
           list.add(
-            TransactionEntity(
+            RemoteTransaction(
+              walletId = walletId,
+              walletName = walletName,
+              transaction = TransactionEntity(
               id = id,
               title = title,
               amount = amount,
@@ -314,7 +361,9 @@ class GoogleSheetsApiClient {
               category = category,
               paymentMethod = paymentMethod,
               timestamp = timestamp,
-              note = note
+              note = note,
+              transferId = transferId
+              )
             )
           )
         }

@@ -13,10 +13,12 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Work
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.example.data.model.TransactionEntity
 import com.example.ui.theme.CatEducation
 import com.example.ui.theme.CatEntertainment
 import com.example.ui.theme.CatFood
@@ -92,6 +94,8 @@ object CategoryConstants {
     "Investments" to "Đầu tư",
     "Other Income" to "Thu nhập khác",
     "General" to "Chung",
+    TransactionEntity.CATEGORY_TRANSFER_OUT to "Chuyển tiền đi",
+    TransactionEntity.CATEGORY_TRANSFER_IN to "Nhận chuyển tiền",
     // Phương thức thanh toán
     "Credit Card" to "Thẻ tín dụng",
     "Debit Card" to "Thẻ ghi nợ",
@@ -108,8 +112,14 @@ object CategoryConstants {
 
   fun isOverall(category: String): Boolean = category.equals(OVERALL, ignoreCase = true)
 
+  /** Danh mục nội bộ của chuyển tiền giữa ví: không hiện trong bộ chọn danh mục. */
+  val TRANSFER_CATEGORIES = listOf(
+    CategoryInfo(TransactionEntity.CATEGORY_TRANSFER_OUT, Icons.Default.SwapHoriz, CatOther),
+    CategoryInfo(TransactionEntity.CATEGORY_TRANSFER_IN, Icons.Default.SwapHoriz, CatOther, true)
+  )
+
   fun getCategoryInfo(name: String): CategoryInfo {
-    return ALL_CATEGORIES.find { it.name.equals(name, ignoreCase = true) }
+    return (ALL_CATEGORIES + TRANSFER_CATEGORIES).find { it.name.equals(name, ignoreCase = true) }
       ?: CategoryInfo(name, Icons.Default.MoreHoriz, CatOther)
   }
 }

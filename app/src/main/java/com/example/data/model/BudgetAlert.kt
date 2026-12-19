@@ -17,5 +17,7 @@ data class BudgetAlert(
   val remainingBudget: Double,
   val projectedMonthEndSpend: Double,
   val recommendedDailyCap: Double,
-  val daysRemainingInMonth: Int
+  val daysRemainingInMonth: Int,
+  val walletId: Long = WalletEntity.DEFAULT_WALLET_ID,
+  val walletName: String = ""
 )

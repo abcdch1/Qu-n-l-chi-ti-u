@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.BudgetAlert
 import com.example.data.model.TransactionEntity
 import com.example.data.model.TransactionType
+import com.example.data.model.WalletEntity
 import com.example.ui.theme.AlertDangerBg
 import com.example.ui.theme.AlertDangerRed
 import com.example.ui.theme.AlertWarningAmber
@@ -67,9 +68,11 @@ import kotlin.math.roundToLong
 @Composable
 fun AddEditTransactionSheet(
   initialTransaction: TransactionEntity? = null,
+  wallets: List<WalletEntity> = emptyList(),
+  defaultWalletId: Long = WalletEntity.DEFAULT_WALLET_ID,
   onDismiss: () -> Unit,
   onSave: (TransactionEntity) -> Unit,
-  onSimulateAlert: (category: String, amount: Double) -> BudgetAlert?,
+  onSimulateAlert: (category: String, amount: Double, walletId: Long) -> BudgetAlert?,
   modifier: Modifier = Modifier
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -89,6 +92,7 @@ fun AddEditTransactionSheet(
     mutableStateOf(initialTransaction?.paymentMethod ?: CategoryConstants.PAYMENT_METHODS.first())
   }
   var note by remember { mutableStateOf(initialTransaction?.note ?: "") }
+  var selectedWalletId by remember { mutableStateOf(initialTransaction?.walletId ?: defaultWalletId) }
 
   // Gợi ý tiêu đề nhanh theo loại giao dịch
   val titleSuggestions = if (type == TransactionType.EXPENSE) {
@@ -99,7 +103,7 @@ fun AddEditTransactionSheet(
 
   val amountNumber = CurrencyUtils.parseAmount(amountText) ?: 0.0
   val simulatedAlert = if (type == TransactionType.EXPENSE) {
-    onSimulateAlert(selectedCategory, amountNumber)
+    onSimulateAlert(selectedCategory, amountNumber, selectedWalletId)
   } else null
 
   ModalBottomSheet(
@@ -195,6 +199,62 @@ fun AddEditTransactionSheet(
       }
 
       Spacer(modifier = Modifier.height(16.dp))
+
+      // Chọn ví (chỉ khi có nhiều hơn một ví)
+      if (wallets.size > 1) {
+        Text(
+          text = "Ví",
+          fontSize = 13.sp,
+          fontWeight = FontWeight.SemiBold,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        FlowRow(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          wallets.forEach { wallet ->
+            val isSelected = selectedWalletId == wallet.id
+            val color = walletColor(wallet.colorIndex)
+            Row(
+              modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                  if (isSelected) color.copy(alpha = 0.15f)
+                  else MaterialTheme.colorScheme.surfaceVariant
+                )
+                .border(
+                  width = if (isSelected) 1.5.dp else 0.dp,
+                  color = if (isSelected) color else Color.Transparent,
+                  shape = RoundedCornerShape(12.dp)
+                )
+                .clickable { selectedWalletId = wallet.id }
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .testTag("wallet_chip_${wallet.id}"),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Box(
+                modifier = Modifier
+                  .size(10.dp)
+                  .clip(CircleShape)
+                  .background(color)
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(
+                text = wallet.name,
+                fontSize = 12.sp,
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+          }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+      }
 
       // Ô nhập số tiền
       Text(
@@ -511,14 +571,16 @@ fun AddEditTransactionSheet(
               type = type,
               category = selectedCategory,
               paymentMethod = selectedPaymentMethod,
-              note = note.trim()
+              note = note.trim(),
+              walletId = selectedWalletId
             ) ?: TransactionEntity(
               title = title.trim(),
               amount = amountNumber,
               type = type,
               category = selectedCategory,
               paymentMethod = selectedPaymentMethod,
-              note = note.trim()
+              note = note.trim(),
+              walletId = selectedWalletId
             )
             onSave(tx)
           }

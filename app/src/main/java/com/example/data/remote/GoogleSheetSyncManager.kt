@@ -24,7 +24,11 @@ data class GoogleSheetSyncState(
   val lastSyncTimestamp: Long = 0L,
   val lastSyncStatus: String = "Chưa cấu hình",
   /** Lần gọi gần nhất tới Apps Script thành công. */
-  val lastCallSucceeded: Boolean = false
+  val lastCallSucceeded: Boolean = false,
+  /** Khoá bí mật gửi kèm mọi yêu cầu; Sheet chỉ chấp nhận đúng khoá đã ghi nhớ lần đầu. */
+  val secretKey: String = "",
+  /** Số thay đổi (thêm/sửa/xoá) chưa gửi được lên Sheet, sẽ tự gửi lại. */
+  val pendingCount: Int = 0
 ) {
   val isGoogleMode: Boolean get() = storageMode == StorageMode.GOOGLE_SHEET
 
@@ -67,7 +71,72 @@ class GoogleSheetSyncManager(context: Context) {
       lastSyncTimestamp = prefs.getLong(KEY_LAST_SYNC, 0L),
       lastSyncStatus = prefs.getString(KEY_LAST_STATUS, null)
         ?: if (url.isNotBlank()) "Đã lưu URL Apps Script" else "Chưa cấu hình",
-      lastCallSucceeded = url.isNotBlank() && prefs.getBoolean(KEY_LAST_OK, false)
+      lastCallSucceeded = url.isNotBlank() && prefs.getBoolean(KEY_LAST_OK, false),
+      secretKey = loadOrCreateKey(),
+      pendingCount = pendingUpserts().size + pendingDeletes().size
+    )
+  }
+
+  private fun loadOrCreateKey(): String {
+    prefs.getString(KEY_SECRET, null)?.takeIf { it.isNotBlank() }?.let { return it }
+    val key = generateKey()
+    prefs.edit().putString(KEY_SECRET, key).apply()
+    return key
+  }
+
+  /** Đổi khoá (vd nhập khoá của Sheet đã dùng trên điện thoại cũ). */
+  fun updateSecretKey(key: String) {
+    val clean = key.trim()
+    if (clean.isBlank() || clean == _syncState.value.secretKey) return
+    prefs.edit().putString(KEY_SECRET, clean).putBoolean(KEY_LAST_OK, false).apply()
+    _syncState.value = _syncState.value.copy(
+      secretKey = clean,
+      lastCallSucceeded = false,
+      lastSyncStatus = "Đã đổi khoá, hãy bấm Kiểm tra kết nối"
+    )
+  }
+
+  // ---------------------------------------------------------------------------
+  // Hàng đợi gửi lại: lưu ID giao dịch chưa đồng bộ được (mất mạng, lỗi máy chủ...).
+
+  fun pendingUpserts(): Set<Long> = readIds(KEY_PENDING_UPSERTS)
+  fun pendingDeletes(): Set<Long> = readIds(KEY_PENDING_DELETES)
+
+  @Synchronized
+  fun markPendingUpsert(id: Long) {
+    if (id <= 0) return
+    writeIds(KEY_PENDING_UPSERTS, pendingUpserts() + id)
+  }
+
+  @Synchronized
+  fun markPendingDelete(id: Long) {
+    if (id <= 0) return
+    // Đã xoá thì không cần gửi bản thêm/sửa nữa.
+    writeIds(KEY_PENDING_UPSERTS, pendingUpserts() - id)
+    writeIds(KEY_PENDING_DELETES, pendingDeletes() + id)
+  }
+
+  @Synchronized
+  fun clearPendingUpsert(id: Long) = writeIds(KEY_PENDING_UPSERTS, pendingUpserts() - id)
+
+  @Synchronized
+  fun clearPendingDelete(id: Long) = writeIds(KEY_PENDING_DELETES, pendingDeletes() - id)
+
+  /** Sau "Đẩy toàn bộ lên Sheet": Sheet đã giống hệt máy nên bỏ hết hàng đợi. */
+  @Synchronized
+  fun clearAllPending() {
+    writeIds(KEY_PENDING_UPSERTS, emptySet())
+    writeIds(KEY_PENDING_DELETES, emptySet())
+  }
+
+  private fun readIds(key: String): Set<Long> =
+    prefs.getStringSet(key, emptySet()).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
+
+  private fun writeIds(key: String, ids: Set<Long>) {
+    prefs.edit().putStringSet(key, ids.map { it.toString() }.toSet()).apply()
+    _syncState.value = _syncState.value.copy(
+      pendingCount = (if (key == KEY_PENDING_UPSERTS) ids.size else pendingUpserts().size) +
+        (if (key == KEY_PENDING_DELETES) ids.size else pendingDeletes().size)
     )
   }
 
@@ -131,6 +200,18 @@ class GoogleSheetSyncManager(context: Context) {
     private const val KEY_LAST_SYNC = "key_google_sheet_last_sync_timestamp"
     private const val KEY_LAST_STATUS = "key_google_sheet_last_status"
     private const val KEY_LAST_OK = "key_google_sheet_last_call_ok"
+    private const val KEY_SECRET = "key_google_sheet_secret"
+    private const val KEY_PENDING_UPSERTS = "key_pending_upserts"
+    private const val KEY_PENDING_DELETES = "key_pending_deletes"
+
+    private const val KEY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+    /** Khoá 20 ký tự dễ đọc/chép (bỏ các ký tự dễ nhầm O/0, I/1), dạng XXXX-XXXX-XXXX-XXXX-XXXX. */
+    fun generateKey(): String {
+      val random = java.security.SecureRandom()
+      return (1..20).map { KEY_ALPHABET[random.nextInt(KEY_ALPHABET.length)] }
+        .chunked(4).joinToString("-") { it.joinToString("") }
+    }
 
     /** URL demo từng được hardcode trong app; nếu còn lưu trong máy thì xoá đi. */
     private const val LEGACY_DEMO_URL =

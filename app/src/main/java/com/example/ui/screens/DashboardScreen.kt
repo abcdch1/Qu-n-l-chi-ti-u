@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,8 +24,10 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.Button
@@ -33,6 +36,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,18 +48,24 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.TransactionEntity
 import com.example.data.model.TransactionType
+import com.example.data.model.WalletEntity
 import com.example.data.remote.GoogleSheetSyncState
 import com.example.ui.FinanceUiState
+import com.example.ui.WalletSummary
 import com.example.ui.components.BudgetAlertBanner
 import com.example.ui.components.CategoryDonutChart
+import com.example.ui.components.WalletSelector
+import com.example.ui.components.walletColor
 import com.example.ui.theme.Emerald40
 import com.example.ui.theme.EmeraldDark
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
+import com.example.util.BudgetPeriodUtils
 import com.example.util.CategoryConstants
 import com.example.util.CurrencyUtils
 import com.example.util.DateUtils
@@ -69,8 +79,15 @@ fun DashboardScreen(
   onViewAllTransactionsClicked: () -> Unit,
   onViewBudgetsClicked: () -> Unit,
   onTransactionClicked: (TransactionEntity) -> Unit,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  onSelectWallet: (Long?) -> Unit = {},
+  onAddWallet: () -> Unit = {},
+  onEditWallet: (WalletEntity) -> Unit = {},
+  onTransferClicked: () -> Unit = {}
 ) {
+  val selectedWalletId = uiState.selectedWalletId
+  val showWalletTag = selectedWalletId == null && uiState.wallets.size > 1
+
   LazyColumn(
     modifier = modifier
       .fillMaxSize()
@@ -142,6 +159,25 @@ fun DashboardScreen(
           }
         }
       }
+
+      Spacer(modifier = Modifier.height(10.dp))
+      WalletSelector(
+        wallets = uiState.wallets,
+        selectedWalletId = selectedWalletId,
+        onSelect = onSelectWallet
+      )
+    }
+
+    // Wallet balances section
+    item {
+      WalletBalanceSection(
+        wallets = uiState.wallets,
+        selectedWalletId = selectedWalletId,
+        totalBalance = uiState.totalBalance,
+        onEditWallet = onEditWallet,
+        onAddWallet = onAddWallet,
+        onTransferClicked = onTransferClicked
+      )
     }
 
     // Automated Budget Alerts Banner (if any warning or exceeded)
@@ -174,7 +210,7 @@ fun DashboardScreen(
         ) {
           Column {
             Text(
-              text = "Số dư (${uiState.selectedMonthName})",
+              text = "Thu – chi (${uiState.selectedMonthName})",
               fontSize = 13.sp,
               fontWeight = FontWeight.Medium,
               color = Color.White.copy(alpha = 0.8f)
@@ -506,7 +542,8 @@ fun DashboardScreen(
       items(recentTransactions, key = { it.id }) { tx ->
         TransactionRowItem(
           transaction = tx,
-          onClick = { onTransactionClicked(tx) }
+          onClick = { onTransactionClicked(tx) },
+          walletName = if (showWalletTag) uiState.walletName(tx.walletId) else null
         )
       }
     }
@@ -521,10 +558,13 @@ fun DashboardScreen(
 fun TransactionRowItem(
   transaction: TransactionEntity,
   onClick: () -> Unit,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  /** Khác null -> hiện tên ví dạng nhãn nhỏ (khi đang xem "Tất cả ví"). */
+  walletName: String? = null
 ) {
   val catInfo = CategoryConstants.getCategoryInfo(transaction.category)
   val isExpense = transaction.type == TransactionType.EXPENSE
+  val isTransfer = transaction.isTransfer
 
   Card(
     modifier = modifier
@@ -546,15 +586,26 @@ fun TransactionRowItem(
         modifier = Modifier
           .size(42.dp)
           .clip(CircleShape)
-          .background(catInfo.color.copy(alpha = 0.15f)),
+          .background(
+            if (isTransfer) MaterialTheme.colorScheme.surfaceVariant else catInfo.color.copy(alpha = 0.15f)
+          ),
         contentAlignment = Alignment.Center
       ) {
-        Icon(
-          imageVector = catInfo.icon,
-          contentDescription = CategoryConstants.displayName(catInfo.name),
-          tint = catInfo.color,
-          modifier = Modifier.size(22.dp)
-        )
+        if (isTransfer) {
+          Icon(
+            imageVector = Icons.Default.SwapHoriz,
+            contentDescription = "Chuyển tiền",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(22.dp)
+          )
+        } else {
+          Icon(
+            imageVector = catInfo.icon,
+            contentDescription = CategoryConstants.displayName(catInfo.name),
+            tint = catInfo.color,
+            modifier = Modifier.size(22.dp)
+          )
+        }
       }
 
       Spacer(modifier = Modifier.width(12.dp))
@@ -567,16 +618,45 @@ fun TransactionRowItem(
           color = MaterialTheme.colorScheme.onSurface
         )
         Spacer(modifier = Modifier.height(2.dp))
-        Text(
-          text = "${CategoryConstants.displayName(transaction.category)} • ${DateUtils.formatShortDate(transaction.timestamp)}",
-          fontSize = 12.sp,
-          color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          if (walletName != null) {
+            Surface(
+              shape = RoundedCornerShape(4.dp),
+              color = MaterialTheme.colorScheme.secondaryContainer
+            ) {
+              Text(
+                text = walletName,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+              )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+          }
+          Text(
+            text = "${CategoryConstants.displayName(transaction.category)} • ${DateUtils.formatShortDate(transaction.timestamp)}",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
       }
 
       Column(horizontalAlignment = Alignment.End) {
-        val amountPrefix = if (isExpense) "-" else "+"
-        val amountColor = if (isExpense) ExpenseRed else IncomeGreen
+        val amountPrefix = when {
+          isTransfer -> "⇄ "
+          isExpense -> "-"
+          else -> "+"
+        }
+        val amountColor = when {
+          isTransfer -> MaterialTheme.colorScheme.onSurfaceVariant
+          isExpense -> ExpenseRed
+          else -> IncomeGreen
+        }
 
         Text(
           text = amountPrefix + CurrencyUtils.formatCurrency(transaction.amount),
@@ -591,6 +671,167 @@ fun TransactionRowItem(
           color = MaterialTheme.colorScheme.onSurfaceVariant
         )
       }
+    }
+  }
+}
+
+/** Khu vực số dư: tổng số dư + danh sách thẻ ví cuộn ngang + thẻ "Thêm ví". */
+@Composable
+private fun WalletBalanceSection(
+  wallets: List<WalletSummary>,
+  selectedWalletId: Long?,
+  totalBalance: Double,
+  onEditWallet: (WalletEntity) -> Unit,
+  onAddWallet: () -> Unit,
+  onTransferClicked: () -> Unit
+) {
+  Column(modifier = Modifier.fillMaxWidth().testTag("wallet_balance_section")) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = if (selectedWalletId == null) "Tổng số dư" else "Số dư ví",
+          fontSize = 13.sp,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+          text = CurrencyUtils.formatCurrency(totalBalance),
+          fontSize = 24.sp,
+          fontWeight = FontWeight.Bold,
+          color = if (totalBalance < 0) ExpenseRed else MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.testTag("text_total_balance")
+        )
+      }
+      if (wallets.size >= 2) {
+        TextButton(
+          onClick = onTransferClicked,
+          modifier = Modifier.testTag("btn_transfer_between_wallets")
+        ) {
+          Icon(
+            imageVector = Icons.Default.SwapHoriz,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp)
+          )
+          Spacer(modifier = Modifier.width(4.dp))
+          Text("Chuyển tiền")
+        }
+      }
+    }
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+      items(wallets, key = { it.wallet.id }) { summary ->
+        WalletCard(
+          summary = summary,
+          highlighted = selectedWalletId != null && summary.wallet.id == selectedWalletId,
+          onClick = { onEditWallet(summary.wallet) }
+        )
+      }
+      item(key = "add_wallet") {
+        OutlinedCard(
+          onClick = onAddWallet,
+          shape = RoundedCornerShape(14.dp),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          modifier = Modifier
+            .width(120.dp)
+            .height(118.dp)
+            .testTag("btn_add_wallet")
+        ) {
+          Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+          ) {
+            Icon(
+              imageVector = Icons.Default.Add,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+              text = "Thêm ví",
+              fontSize = 13.sp,
+              fontWeight = FontWeight.SemiBold,
+              color = MaterialTheme.colorScheme.primary
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun WalletCard(
+  summary: WalletSummary,
+  highlighted: Boolean,
+  onClick: () -> Unit
+) {
+  val wallet = summary.wallet
+  val color = walletColor(wallet.colorIndex)
+  Card(
+    onClick = onClick,
+    shape = RoundedCornerShape(14.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    border = if (highlighted) BorderStroke(2.dp, color) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    modifier = Modifier
+      .width(190.dp)
+      .height(118.dp)
+      .testTag("wallet_card_${wallet.id}")
+  ) {
+    Column(modifier = Modifier.padding(12.dp)) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+          modifier = Modifier
+            .size(24.dp)
+            .clip(CircleShape)
+            .background(color.copy(alpha = 0.18f)),
+          contentAlignment = Alignment.Center
+        ) {
+          Icon(
+            imageVector = Icons.Default.AccountBalanceWallet,
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(14.dp)
+          )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+          text = wallet.name,
+          fontSize = 14.sp,
+          fontWeight = FontWeight.SemiBold,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          color = MaterialTheme.colorScheme.onSurface
+        )
+      }
+      Spacer(modifier = Modifier.height(6.dp))
+      Text(
+        text = CurrencyUtils.formatCurrency(summary.balance),
+        fontSize = 16.sp,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        color = if (summary.balance < 0) ExpenseRed else MaterialTheme.colorScheme.onSurface
+      )
+      Spacer(modifier = Modifier.height(4.dp))
+      Text(
+        text = BudgetPeriodUtils.periodLabelOf(wallet.period) + " • " + summary.period.label,
+        fontSize = 10.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+      )
+      Text(
+        text = "Đã chi: " + CurrencyUtils.formatCurrency(summary.periodExpense),
+        fontSize = 11.sp,
+        maxLines = 1,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+      )
     }
   }
 }

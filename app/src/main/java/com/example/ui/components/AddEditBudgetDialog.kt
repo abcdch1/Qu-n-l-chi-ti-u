@@ -1,7 +1,6 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -53,30 +51,45 @@ fun AddEditBudgetDialog(
   initialBudget: BudgetEntity? = null,
   onDismiss: () -> Unit,
   onSave: (category: String, limit: Double, thresholdPercent: Int) -> Unit,
-  onDelete: ((BudgetEntity) -> Unit)? = null
+  onDelete: ((BudgetEntity) -> Unit)? = null,
+  walletName: String? = null
 ) {
   var selectedCategory by remember {
     mutableStateOf(initialBudget?.category ?: "Food & Dining")
   }
   var limitText by remember {
-    // Chỉ giữ chữ số; mặc định 5.000.000 ₫/tháng
+    // Chỉ giữ chữ số; mặc định 5.000.000 ₫ mỗi chu kỳ
     mutableStateOf(initialBudget?.monthlyLimit?.roundToLong()?.toString() ?: "5000000")
   }
   var thresholdSlider by remember {
     mutableFloatStateOf(initialBudget?.alertThresholdPercent?.toFloat() ?: 80f)
   }
 
-  val availableCategories = listOf(CategoryConstants.OVERALL) + CategoryConstants.EXPENSE_CATEGORIES.map { it.name }
+  // Chỉ danh mục chi thật; danh mục chuyển tiền giữa ví không tính vào ngân sách
+  val transferCategories = CategoryConstants.TRANSFER_CATEGORIES.map { it.name }
+  val availableCategories = listOf(CategoryConstants.OVERALL) +
+    CategoryConstants.EXPENSE_CATEGORIES.map { it.name }.filter { it !in transferCategories }
   val limitNumber = CurrencyUtils.parseAmount(limitText) ?: 0.0
 
   AlertDialog(
     onDismissRequest = onDismiss,
     title = {
-      Text(
-        text = if (initialBudget == null) "Đặt ngân sách tháng" else "Sửa ngân sách: ${CategoryConstants.displayName(initialBudget.category)}",
-        fontSize = 18.sp,
-        fontWeight = FontWeight.Bold
-      )
+      Column {
+        Text(
+          text = if (initialBudget == null) "Đặt ngân sách" else "Sửa ngân sách: ${CategoryConstants.displayName(initialBudget.category)}",
+          fontSize = 18.sp,
+          fontWeight = FontWeight.Bold
+        )
+        if (walletName != null) {
+          Spacer(modifier = Modifier.height(2.dp))
+          Text(
+            text = "Ví: $walletName",
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+        }
+      }
     },
     text = {
       Column(
@@ -123,9 +136,9 @@ fun AddEditBudgetDialog(
           Spacer(modifier = Modifier.height(14.dp))
         }
 
-        // Hạn mức chi tiêu hàng tháng
+        // Hạn mức mỗi chu kỳ (tháng/tuần/đợt theo ví)
         Text(
-          text = "Hạn mức chi tiêu hàng tháng (${CurrencyUtils.SYMBOL})",
+          text = "Hạn mức mỗi chu kỳ (${CurrencyUtils.SYMBOL})",
           fontSize = 12.sp,
           fontWeight = FontWeight.SemiBold,
           color = MaterialTheme.colorScheme.onSurfaceVariant

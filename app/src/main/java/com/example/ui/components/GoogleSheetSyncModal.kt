@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FileCopy
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Storage
@@ -99,7 +100,9 @@ fun GoogleSheetSyncModal(
   onTestConnection: (String, (Boolean, String) -> Unit) -> Unit,
   onSyncAll: ((Boolean, String) -> Unit) -> Unit,
   onPullFromSheet: ((Boolean, String, Int) -> Unit) -> Unit,
-  onSendTestTransaction: ((Boolean, String) -> Unit) -> Unit
+  onSendTestTransaction: ((Boolean, String) -> Unit) -> Unit,
+  onUpdateKey: (String) -> Unit = {},
+  onRetryPending: ((Boolean, String) -> Unit) -> Unit = {}
 ) {
   val sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -149,7 +152,9 @@ fun GoogleSheetSyncModal(
           onTestConnection = onTestConnection,
           onSyncAll = onSyncAll,
           onPullFromSheet = onPullFromSheet,
-          onSendTestTransaction = onSendTestTransaction
+          onSendTestTransaction = onSendTestTransaction,
+          onUpdateKey = onUpdateKey,
+          onRetryPending = onRetryPending
         )
       } else {
         InfoBox(
@@ -170,9 +175,13 @@ private fun GoogleSyncSetup(
   onTestConnection: (String, (Boolean, String) -> Unit) -> Unit,
   onSyncAll: ((Boolean, String) -> Unit) -> Unit,
   onPullFromSheet: ((Boolean, String, Int) -> Unit) -> Unit,
-  onSendTestTransaction: ((Boolean, String) -> Unit) -> Unit
+  onSendTestTransaction: ((Boolean, String) -> Unit) -> Unit,
+  onUpdateKey: (String) -> Unit,
+  onRetryPending: ((Boolean, String) -> Unit) -> Unit
 ) {
   val context = LocalContext.current
+  var inputKey by remember(syncState.secretKey) { mutableStateOf(syncState.secretKey) }
+  var isRetrying by remember { mutableStateOf(false) }
   val clipboardManager = LocalClipboardManager.current
   val uriHandler = LocalUriHandler.current
 
@@ -437,6 +446,35 @@ private fun GoogleSyncSetup(
           }
         }
       )
+      // Khoá bí mật: Sheet ghi nhớ khoá ở lần kết nối đầu, sau đó chỉ nhận yêu cầu có đúng khoá.
+      OutlinedTextField(
+        value = inputKey,
+        onValueChange = {
+          inputKey = it.uppercase()
+          if (inputKey.isNotBlank()) onUpdateKey(inputKey)
+        },
+        label = { Text("Khoá bí mật") },
+        leadingIcon = { Icon(Icons.Default.Key, contentDescription = null) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth().testTag("google_sheet_key_input"),
+        supportingText = {
+          Text(
+            "Sheet ghi nhớ khoá này ở lần kết nối đầu tiên; người khác có URL nhưng không có khoá " +
+              "sẽ không đọc/ghi được. Đổi điện thoại: nhập khoá cũ vào đây. Giữ kín như mật khẩu."
+          )
+        },
+        shape = RoundedCornerShape(12.dp),
+        trailingIcon = {
+          IconButton(
+            onClick = {
+              clipboardManager.setText(AnnotatedString(inputKey))
+              Toast.makeText(context, "Đã chép khoá", Toast.LENGTH_SHORT).show()
+            }
+          ) {
+            Icon(Icons.Default.ContentCopy, contentDescription = "Chép khoá", tint = MaterialTheme.colorScheme.primary)
+          }
+        }
+      )
       Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(
           onClick = {
@@ -493,8 +531,42 @@ private fun GoogleSyncSetup(
     StepCard(number = 5, title = "Đưa dữ liệu hiện có lên Sheet") {
       StepText(
         "Bấm một lần để chép toàn bộ giao dịch đang có lên Sheet. Từ đó trở đi, mỗi lần thêm/sửa/xoá " +
-          "giao dịch app sẽ tự động ghi lên Sheet. Nếu đồng bộ lỗi (mất mạng), bấm lại nút này để bù."
+          "giao dịch app sẽ tự động ghi lên Sheet. Nếu mất mạng, app ghi nhớ và tự gửi lại khi có mạng."
       )
+      if (syncState.pendingCount > 0) {
+        Row(
+          modifier = Modifier.fillMaxWidth().testTag("pending_sync_row"),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Icon(
+            Icons.Default.CloudOff,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.error,
+            modifier = Modifier.size(18.dp)
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            "Còn ${syncState.pendingCount} thay đổi chưa gửi lên Sheet",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.weight(1f)
+          )
+          TextButton(
+            onClick = {
+              isRetrying = true
+              onRetryPending { success, msg ->
+                isRetrying = false
+                isFeedbackSuccess = success
+                feedbackMessage = msg
+              }
+            },
+            enabled = !isRetrying,
+            modifier = Modifier.testTag("btn_retry_pending")
+          ) {
+            Text(if (isRetrying) "Đang gửi..." else "Gửi lại ngay")
+          }
+        }
+      }
       Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedButton(
           onClick = {

@@ -34,4 +34,7 @@ interface BudgetDao {
 
   @Query("DELETE FROM budgets")
   suspend fun clearAll()
+
+  @Query("DELETE FROM budgets WHERE walletId = :walletId")
+  suspend fun deleteByWallet(walletId: Long)
 }

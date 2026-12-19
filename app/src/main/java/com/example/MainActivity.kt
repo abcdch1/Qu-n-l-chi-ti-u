@@ -1,6 +1,8 @@
 package com.example
 
 import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -27,6 +29,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,11 +52,15 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.model.BudgetEntity
 import com.example.data.model.TransactionEntity
 import com.example.data.remote.StorageMode
+import com.example.data.model.WalletEntity
 import com.example.ui.FinanceViewModel
 import com.example.ui.components.AddEditBudgetDialog
 import com.example.ui.components.AddEditTransactionSheet
 import com.example.ui.components.GoogleSheetSyncModal
 import com.example.ui.components.StorageModeDialog
+import com.example.ui.components.ExportExcelDialog
+import com.example.ui.components.TransferDialog
+import com.example.ui.components.WalletEditDialog
 import com.example.ui.screens.AnalyticsScreen
 import com.example.ui.screens.BudgetsScreen
 import com.example.ui.screens.DashboardScreen
@@ -61,6 +68,7 @@ import com.example.ui.screens.TransactionsScreen
 import com.example.ui.theme.AlertDangerRed
 import com.example.ui.theme.MyApplicationTheme
 import com.example.util.CategoryConstants
+import com.example.util.ExcelExporter
 import kotlinx.coroutines.launch
 
 sealed class NavigationTab(val index: Int, val title: String, val icon: ImageVector, val tag: String) {
@@ -95,9 +103,60 @@ fun FinanceApp(viewModel: FinanceViewModel = viewModel()) {
   // Modals state
   var isAddTransactionOpen by remember { mutableStateOf(false) }
   var transactionToEdit by remember { mutableStateOf<TransactionEntity?>(null) }
-  var isAddBudgetOpen by remember { mutableStateOf(false) }
+  // Ví đang được thêm ngân sách (null = hộp thoại đóng)
+  var addBudgetWalletId by remember { mutableStateOf<Long?>(null) }
   var budgetToEdit by remember { mutableStateOf<BudgetEntity?>(null) }
   var isGoogleSheetSyncOpen by remember { mutableStateOf(false) }
+  var isExportDialogOpen by remember { mutableStateOf(false) }
+  var pendingExportRange by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+  var pendingExportWalletId by remember { mutableStateOf<Long?>(null) }
+  // Ví
+  var isAddWalletOpen by remember { mutableStateOf(false) }
+  var walletToEdit by remember { mutableStateOf<WalletEntity?>(null) }
+  var isTransferOpen by remember { mutableStateOf(false) }
+
+  // Giao dịch chuyển tiền không sửa được (chỉ xoá), các giao dịch khác mở form sửa
+  val openTransactionForEdit: (TransactionEntity) -> Unit = { tx ->
+    if (tx.isTransfer) {
+      scope.launch {
+        snackbarHostState.showSnackbar("Giao dịch chuyển tiền không sửa được. Hãy xoá rồi chuyển lại.")
+      }
+    } else {
+      transactionToEdit = tx
+    }
+  }
+  val showMessage: (String) -> Unit = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
+
+  // Hộp thoại "Lưu file" của Android: người dùng chọn thư mục (Tải xuống, Drive...) và tên file .xlsx
+  val createExcelLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.CreateDocument(ExcelExporter.MIME_TYPE)
+  ) { uri ->
+    val range = pendingExportRange
+    val exportWalletId = pendingExportWalletId
+    pendingExportRange = null
+    if (uri != null && range != null) {
+      viewModel.exportExcel(uri, range.first, range.second, exportWalletId) { success, msg ->
+        scope.launch {
+          val result = snackbarHostState.showSnackbar(
+            message = msg,
+            actionLabel = if (success) "Mở" else null,
+            withDismissAction = true
+          )
+          if (result == SnackbarResult.ActionPerformed) {
+            val open = Intent(Intent.ACTION_VIEW).apply {
+              setDataAndType(uri, ExcelExporter.MIME_TYPE)
+              addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            try {
+              context.startActivity(open)
+            } catch (e: ActivityNotFoundException) {
+              snackbarHostState.showSnackbar("Chưa có ứng dụng mở được file Excel (cài Google Sheets hoặc Excel)")
+            }
+          }
+        }
+      }
+    }
+  }
 
   // Request notification permission on Android 13+ (graceful check)
   val permissionLauncher = rememberLauncherForActivityResult(
@@ -183,7 +242,11 @@ fun FinanceApp(viewModel: FinanceViewModel = viewModel()) {
           onAddTransactionClicked = { isAddTransactionOpen = true },
           onViewAllTransactionsClicked = { selectedTab = 1 },
           onViewBudgetsClicked = { selectedTab = 2 },
-          onTransactionClicked = { tx -> transactionToEdit = tx }
+          onTransactionClicked = openTransactionForEdit,
+          onSelectWallet = { viewModel.selectWallet(it) },
+          onAddWallet = { isAddWalletOpen = true },
+          onEditWallet = { walletToEdit = it },
+          onTransferClicked = { isTransferOpen = true }
         )
         1 -> TransactionsScreen(
           uiState = uiState,
@@ -194,7 +257,9 @@ fun FinanceApp(viewModel: FinanceViewModel = viewModel()) {
           onFilterCategoryChanged = { viewModel.setFilterCategory(it) },
           onMonthOffsetChanged = { viewModel.setMonthOffset(it) },
           onAddTransactionClicked = { isAddTransactionOpen = true },
-          onEditTransactionClicked = { tx -> transactionToEdit = tx },
+          onEditTransactionClicked = openTransactionForEdit,
+          onExportExcelClicked = { isExportDialogOpen = true },
+          onSelectWallet = { viewModel.selectWallet(it) },
           onDeleteTransactionClicked = { tx ->
             viewModel.deleteTransaction(tx) { success, msg ->
               scope.launch {
@@ -206,7 +271,8 @@ fun FinanceApp(viewModel: FinanceViewModel = viewModel()) {
         )
         2 -> BudgetsScreen(
           uiState = uiState,
-          onAddBudgetClicked = { isAddBudgetOpen = true },
+          onAddBudgetClicked = { walletId -> addBudgetWalletId = walletId },
+          onSelectWallet = { viewModel.selectWallet(it) },
           onEditBudgetClicked = { budget -> budgetToEdit = budget },
           onResetDemoData = {
             viewModel.resetToDemoData()
@@ -216,7 +282,8 @@ fun FinanceApp(viewModel: FinanceViewModel = viewModel()) {
           }
         )
         3 -> AnalyticsScreen(
-          uiState = uiState
+          uiState = uiState,
+          onSelectWallet = { viewModel.selectWallet(it) }
         )
       }
     }
@@ -225,6 +292,10 @@ fun FinanceApp(viewModel: FinanceViewModel = viewModel()) {
     if (isAddTransactionOpen || transactionToEdit != null) {
       AddEditTransactionSheet(
         initialTransaction = transactionToEdit,
+        wallets = uiState.wallets.map { it.wallet },
+        defaultWalletId = uiState.selectedWalletId
+          ?: uiState.wallets.firstOrNull()?.wallet?.id
+          ?: WalletEntity.DEFAULT_WALLET_ID,
         onDismiss = {
           isAddTransactionOpen = false
           transactionToEdit = null
@@ -248,22 +319,23 @@ fun FinanceApp(viewModel: FinanceViewModel = viewModel()) {
           isAddTransactionOpen = false
           transactionToEdit = null
         },
-        onSimulateAlert = { cat, amt ->
+        onSimulateAlert = { cat, amt, walletId ->
           // Khi sửa, loại giao dịch cũ ra khỏi tổng chi để không cộng trùng.
-          viewModel.calculateSimulatedAlert(cat, amt, transactionToEdit?.id)
+          viewModel.calculateSimulatedAlert(cat, amt, transactionToEdit?.id, walletId)
         }
       )
     }
 
-    // Add Budget Dialog
-    if (isAddBudgetOpen) {
+    // Add Budget Dialog (cho một ví cụ thể)
+    addBudgetWalletId?.let { walletId ->
       AddEditBudgetDialog(
         initialBudget = null,
-        onDismiss = { isAddBudgetOpen = false },
+        walletName = uiState.walletName(walletId),
+        onDismiss = { addBudgetWalletId = null },
         onSave = { category, limit, threshold ->
-          viewModel.addOrUpdateBudget(category, limit, threshold)
-          scope.launch { snackbarHostState.showSnackbar("Đã đặt ngân sách cho ${CategoryConstants.displayName(category)}") }
-          isAddBudgetOpen = false
+          viewModel.addOrUpdateBudget(category, limit, threshold, walletId)
+          showMessage("Đã đặt ngân sách ${CategoryConstants.displayName(category)} cho ví ${uiState.walletName(walletId)}")
+          addBudgetWalletId = null
         }
       )
     }
@@ -272,9 +344,10 @@ fun FinanceApp(viewModel: FinanceViewModel = viewModel()) {
     budgetToEdit?.let { budget ->
       AddEditBudgetDialog(
         initialBudget = budget,
+        walletName = uiState.walletName(budget.walletId),
         onDismiss = { budgetToEdit = null },
         onSave = { category, limit, threshold ->
-          viewModel.addOrUpdateBudget(category, limit, threshold)
+          viewModel.addOrUpdateBudget(category, limit, threshold, budget.walletId)
           scope.launch { snackbarHostState.showSnackbar("Đã cập nhật ngân sách ${CategoryConstants.displayName(category)}") }
           budgetToEdit = null
         },
@@ -282,6 +355,62 @@ fun FinanceApp(viewModel: FinanceViewModel = viewModel()) {
           viewModel.deleteBudget(it)
           scope.launch { snackbarHostState.showSnackbar("Đã xoá ngân sách ${CategoryConstants.displayName(it.category)}") }
           budgetToEdit = null
+        }
+      )
+    }
+
+    // Xuất Excel: chọn khoảng thời gian -> hộp thoại lưu file
+    if (isExportDialogOpen) {
+      ExportExcelDialog(
+        wallets = uiState.wallets.map { it.wallet },
+        initialWalletId = uiState.selectedWalletId,
+        onDismiss = { isExportDialogOpen = false },
+        onExport = { start, end, walletId ->
+          isExportDialogOpen = false
+          pendingExportRange = Pair(start, end)
+          pendingExportWalletId = walletId
+          createExcelLauncher.launch(ExcelExporter.suggestFileName(start, end))
+        }
+      )
+    }
+
+    // Thêm / sửa ví
+    if (isAddWalletOpen || walletToEdit != null) {
+      WalletEditDialog(
+        initial = walletToEdit,
+        canDelete = uiState.wallets.size > 1,
+        onDismiss = {
+          isAddWalletOpen = false
+          walletToEdit = null
+        },
+        onSave = { wallet ->
+          viewModel.saveWallet(wallet) { success, msg ->
+            showMessage(msg)
+            if (success) {
+              isAddWalletOpen = false
+              walletToEdit = null
+            }
+          }
+        },
+        onDelete = { wallet ->
+          viewModel.deleteWallet(wallet.id) { _, msg -> showMessage(msg) }
+          isAddWalletOpen = false
+          walletToEdit = null
+        }
+      )
+    }
+
+    // Chuyển tiền giữa các ví
+    if (isTransferOpen) {
+      TransferDialog(
+        wallets = uiState.wallets,
+        defaultFromWalletId = uiState.selectedWalletId,
+        onDismiss = { isTransferOpen = false },
+        onTransfer = { fromId, toId, amount, note ->
+          viewModel.transfer(fromId, toId, amount, note) { success, msg ->
+            showMessage(msg)
+            if (success) isTransferOpen = false
+          }
         }
       )
     }
@@ -306,7 +435,9 @@ fun FinanceApp(viewModel: FinanceViewModel = viewModel()) {
         onTestConnection = { url, cb -> viewModel.testGoogleSheetConnection(url, cb) },
         onSyncAll = { cb -> viewModel.syncAllToGoogleSheet(cb) },
         onPullFromSheet = { cb -> viewModel.pullFromGoogleSheet(cb) },
-        onSendTestTransaction = { cb -> viewModel.sendTestTransactionToSheet(cb) }
+        onSendTestTransaction = { cb -> viewModel.sendTestTransactionToSheet(cb) },
+        onUpdateKey = { viewModel.updateGoogleSheetKey(it) },
+        onRetryPending = { cb -> viewModel.retryPendingSync(cb) }
       )
     }
   }

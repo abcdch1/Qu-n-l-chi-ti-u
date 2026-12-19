@@ -28,7 +28,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -124,8 +123,14 @@ fun BudgetAlertBanner(
 
           Spacer(modifier = Modifier.height(2.dp))
 
+          val topWalletName = topAlert.walletName
+          val topLabel = if (topWalletName.isNotBlank()) {
+            CategoryConstants.displayName(topAlert.category) + " • " + topWalletName
+          } else {
+            CategoryConstants.displayName(topAlert.category)
+          }
           Text(
-            text = CategoryConstants.displayName(topAlert.category) + ": " + topAlert.message,
+            text = "$topLabel: " + topAlert.message,
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
             fontWeight = FontWeight.Medium,

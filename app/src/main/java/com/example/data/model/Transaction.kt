@@ -28,5 +28,9 @@ data class Transaction(
   val title: String = "",
   val paymentMethod: String = "General",
   val note: String = "",
-  val isExpense: Boolean = amount < 0
+  val isExpense: Boolean = amount < 0,
+  /** Ví chứa giao dịch (thêm ở DB v4). */
+  val walletId: Long = WalletEntity.DEFAULT_WALLET_ID,
+  /** Khác null nếu đây là một vế của lệnh chuyển tiền giữa hai ví; hai vế dùng chung giá trị (DB v4). */
+  val transferId: Long? = null
 )

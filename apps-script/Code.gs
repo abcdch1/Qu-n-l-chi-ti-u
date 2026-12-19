@@ -13,14 +13,44 @@
  *    - Who has access: 'Anyone'
  * 6. Bấm 'Deploy', cấp quyền, rồi chép URL Web App (kết thúc bằng /exec)
  *    vào ứng dụng Quản lý chi tiêu.
- * Lưu ý: ai có URL này đều ghi/đọc được Sheet, đừng chia sẻ URL.
+ * Bảo mật: lần kết nối đầu tiên, script ghi nhớ "khoá bí mật" do ứng dụng tạo.
+ * Từ đó mọi yêu cầu phải có đúng khoá, nên người khác biết URL cũng không
+ * đọc/ghi được Sheet. Muốn đổi điện thoại: nhập khoá cũ vào ứng dụng mới.
+ * Quên khoá: Apps Script > Project Settings (bánh răng) > Script Properties,
+ * xoá thuộc tính APP_KEY; lần kết nối kế tiếp sẽ ghi nhớ khoá mới.
  * ===================================================================
  */
+
+/** Trả về thông báo lỗi nếu khoá sai, null nếu hợp lệ. Lần đầu (chưa có khoá) thì ghi nhớ khoá. */
+function checkKey(key) {
+  if (!key) {
+    return 'Thiếu khoá bí mật. Hãy cập nhật ứng dụng Quản lý chi tiêu lên bản mới nhất.';
+  }
+  const props = PropertiesService.getScriptProperties();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const saved = props.getProperty('APP_KEY');
+    if (!saved) {
+      props.setProperty('APP_KEY', String(key));
+      return null;
+    }
+    return saved === String(key)
+      ? null
+      : 'Sai khoá bí mật. Trong ứng dụng, mở Lưu trữ & Đồng bộ và nhập đúng khoá của Sheet này.';
+  } finally {
+    lock.releaseLock();
+  }
+}
 
 function doGet(e) {
   try {
     const action = (e && e.parameter && e.parameter.action) || 'fetch';
-
+    const keyError = checkKey(e && e.parameter && e.parameter.key);
+    if (keyError) {
+      return respondJson({ status: 'error', code: 'AUTH', message: keyError });
+    }
+    
     // Ping / Test connection
     if (action === 'ping' || action === 'test') {
       return respondJson({
@@ -35,7 +65,7 @@ function doGet(e) {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const txSheet = getOrCreateSheet(ss, 'Transactions', getTransactionHeaders());
     const txData = txSheet.getDataRange().getValues();
-
+    
     const transactions = [];
     // Bỏ qua dòng tiêu đề
     for (let i = 1; i < txData.length; i++) {
@@ -58,7 +88,10 @@ function doGet(e) {
         note: String(row[7] || ''),
         // Cột J (index 9) là thời điểm giao dịch dạng epoch ms. Cột I chỉ là "lần đồng bộ cuối",
         // KHÔNG được dùng làm ngày giao dịch.
-        timestamp: Number(row[9]) || (row[1] instanceof Date ? row[1].getTime() : 0)
+        timestamp: Number(row[9]) || (row[1] instanceof Date ? row[1].getTime() : 0),
+        walletName: String(row[10] || ''),
+        walletId: Number(row[11]) || 0,
+        transferId: Number(row[12]) || 0
       });
     }
 
@@ -85,6 +118,10 @@ function doPost(e) {
     }
 
     const payload = JSON.parse(e.postData.contents);
+    const keyError = checkKey(payload.key);
+    if (keyError) {
+      return respondJson({ status: 'error', code: 'AUTH', message: keyError });
+    }
     const action = payload.action || 'STORE_TRANSACTION';
     const ss = SpreadsheetApp.getActiveSpreadsheet();
 
@@ -117,7 +154,10 @@ function doPost(e) {
         tx.paymentMethod || 'Cash',
         tx.note || '',
         new Date().toISOString(),
-        Number(tx.timestamp) || Date.now()
+        Number(tx.timestamp) || Date.now(),
+        tx.walletName || '',
+        Number(tx.walletId) || '',
+        tx.transferId ? Number(tx.transferId) : ''
       ];
 
       if (rowIndex > 0) {
@@ -179,7 +219,10 @@ function doPost(e) {
           tx.paymentMethod || 'Card',
           tx.note || '',
           new Date().toISOString(),
-          Number(tx.timestamp) || Date.now()
+          Number(tx.timestamp) || Date.now(),
+          tx.walletName || '',
+          Number(tx.walletId) || '',
+          tx.transferId ? Number(tx.transferId) : ''
         ]);
         txSheet.getRange(2, 1, rows.length, rows[0].length).setValues(rows);
       }
@@ -205,7 +248,7 @@ function getOrCreateSheet(ss, sheetName, headers) {
   if (!sheet) {
     sheet = ss.insertSheet(sheetName);
     sheet.appendRow(headers);
-
+    
     // Style headers
     const headerRange = sheet.getRange(1, 1, 1, headers.length);
     headerRange.setBackground('#0F9D58'); // Google Sheets green
@@ -213,20 +256,20 @@ function getOrCreateSheet(ss, sheetName, headers) {
     headerRange.setFontWeight('bold');
     headerRange.setFontSize(11);
     sheet.setFrozenRows(1);
-
+    
     // Auto-fit column widths
     for (let c = 1; c <= headers.length; c++) {
       sheet.setColumnWidth(c, 140);
     }
   } else if (sheet.getLastColumn() < headers.length) {
-    // Sheet tạo bởi bản cũ (9 cột): bổ sung tiêu đề cột mới.
+    // Sheet tạo bởi bản cũ (ít cột hơn): bổ sung tiêu đề các cột mới.
     sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
   }
   return sheet;
 }
 
 function getTransactionHeaders() {
-  return ['ID', 'Ngày', 'Tiêu đề', 'Số tiền', 'Loại', 'Danh mục', 'Phương thức', 'Ghi chú', 'Đồng bộ lúc', 'Timestamp'];
+  return ['ID', 'Ngày', 'Tiêu đề', 'Số tiền', 'Loại', 'Danh mục', 'Phương thức', 'Ghi chú', 'Đồng bộ lúc', 'Timestamp', 'Ví', 'WalletId', 'TransferId'];
 }
 
 function formatDate(d) {

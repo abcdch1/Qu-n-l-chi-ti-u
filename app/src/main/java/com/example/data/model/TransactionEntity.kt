@@ -18,8 +18,19 @@ data class TransactionEntity(
   val category: String,
   val paymentMethod: String,
   val timestamp: Long = System.currentTimeMillis(),
-  val note: String = ""
+  val note: String = "",
+  val walletId: Long = WalletEntity.DEFAULT_WALLET_ID,
+  /** Khác null nếu là một vế của lệnh chuyển tiền giữa hai ví. */
+  val transferId: Long? = null
 ) {
+  /** Chuyển tiền giữa các ví: không tính là thu/chi thật, không tính vào ngân sách. */
+  val isTransfer: Boolean get() = transferId != null
+
+  companion object {
+    const val CATEGORY_TRANSFER_OUT = "Transfer Out"
+    const val CATEGORY_TRANSFER_IN = "Transfer In"
+  }
+
   fun toTransaction(): Transaction {
     val isExpense = type == TransactionType.EXPENSE
     return Transaction(
@@ -31,7 +42,9 @@ data class TransactionEntity(
       title = title,
       paymentMethod = paymentMethod,
       note = note,
-      isExpense = isExpense
+      isExpense = isExpense,
+      walletId = walletId,
+      transferId = transferId
     )
   }
 }
@@ -59,6 +72,8 @@ fun Transaction.toTransactionEntity(): TransactionEntity {
     category = category,
     paymentMethod = paymentMethod,
     timestamp = date,
-    note = resolvedNote
+    note = resolvedNote,
+    walletId = walletId,
+    transferId = transferId
   )
 }

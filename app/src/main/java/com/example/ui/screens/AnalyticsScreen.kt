@@ -17,9 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lightbulb
-import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Savings
-import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -30,7 +28,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -38,8 +35,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.TransactionType
 import com.example.ui.FinanceUiState
+import com.example.ui.components.WalletSelector
 import com.example.ui.theme.AlertWarningAmber
-import com.example.ui.theme.Emerald40
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
 import com.example.util.CategoryConstants
@@ -50,8 +47,10 @@ import java.util.Locale
 @Composable
 fun AnalyticsScreen(
   uiState: FinanceUiState,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  onSelectWallet: (Long?) -> Unit = {}
 ) {
+  val walletLabel = uiState.selectedWallet?.name ?: "Tất cả ví"
   val totalIncome = uiState.currentMonthIncome
   val totalExpense = uiState.currentMonthExpenses
   val savingsRate = if (totalIncome > 0) ((totalIncome - totalExpense) / totalIncome) * 100.0 else 0.0
@@ -72,10 +71,18 @@ fun AnalyticsScreen(
           color = MaterialTheme.colorScheme.onSurface
         )
         Text(
-          text = "Xu hướng chi tiêu & tiết kiệm (${uiState.selectedMonthName})",
+          text = "$walletLabel • Xu hướng chi tiêu & tiết kiệm (${uiState.selectedMonthName})",
           fontSize = 13.sp,
           color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        if (uiState.wallets.isNotEmpty()) {
+          Spacer(modifier = Modifier.height(10.dp))
+          WalletSelector(
+            wallets = uiState.wallets,
+            selectedWalletId = uiState.selectedWalletId,
+            onSelect = onSelectWallet
+          )
+        }
       }
     }
 
@@ -271,8 +278,13 @@ fun AnalyticsScreen(
           )
           Spacer(modifier = Modifier.height(12.dp))
 
-          val methodExpenses = uiState.filteredTransactions
-            .filter { it.type == TransactionType.EXPENSE }
+          // Lấy mọi khoản chi thật của tháng đang xem (không theo ô tìm kiếm/bộ lọc của tab Giao dịch,
+          // để khớp với tổng "Đã chi"); bỏ qua chuyển tiền giữa các ví.
+          val (monthStart, monthEnd) = DateUtils.getMonthRange(uiState.selectedMonthOffset)
+          val methodExpenses = uiState.allTransactions
+            .filter {
+              !it.isTransfer && it.type == TransactionType.EXPENSE && it.timestamp in monthStart..monthEnd
+            }
             .groupBy { it.paymentMethod }
             .mapValues { entry -> entry.value.sumOf { it.amount } }
 

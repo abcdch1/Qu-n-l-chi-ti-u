@@ -25,9 +25,10 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -50,12 +51,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.TransactionEntity
 import com.example.data.model.TransactionType
 import com.example.data.remote.GoogleSheetSyncState
 import com.example.ui.FinanceUiState
+import com.example.ui.components.WalletSelector
+import com.example.ui.components.walletColor
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
 import com.example.util.CategoryConstants
@@ -74,9 +78,14 @@ fun TransactionsScreen(
   onAddTransactionClicked: () -> Unit,
   onEditTransactionClicked: (TransactionEntity) -> Unit,
   onDeleteTransactionClicked: (TransactionEntity) -> Unit,
-  modifier: Modifier = Modifier
+  onExportExcelClicked: () -> Unit = {},
+  modifier: Modifier = Modifier,
+  onSelectWallet: (Long?) -> Unit = {}
 ) {
   var transactionToDelete by remember { mutableStateOf<TransactionEntity?>(null) }
+  // Đang xem "Tất cả ví" và có nhiều ví -> gắn nhãn ví cho từng giao dịch
+  val showWalletTag = uiState.selectedWalletId == null && uiState.wallets.size > 1
+  val walletColorIndexById: Map<Long, Int> = uiState.wallets.associate { it.wallet.id to it.wallet.colorIndex }
 
   Box(modifier = modifier.fillMaxSize()) {
     LazyColumn(
@@ -101,6 +110,25 @@ fun TransactionsScreen(
           )
 
           Row(verticalAlignment = Alignment.CenterVertically) {
+            // Xuất Excel
+            IconButton(
+              onClick = onExportExcelClicked,
+              modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .testTag("btn_export_excel")
+            ) {
+              Icon(
+                imageVector = Icons.Default.FileDownload,
+                contentDescription = "Xuất file Excel",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+              )
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
             // Google Sheet quick sync button
             IconButton(
               onClick = onOpenSheetSync,
@@ -165,6 +193,17 @@ fun TransactionsScreen(
         }
       }
 
+      // Chọn ví
+      if (uiState.wallets.isNotEmpty()) {
+        item {
+          WalletSelector(
+            wallets = uiState.wallets,
+            selectedWalletId = uiState.selectedWalletId,
+            onSelect = onSelectWallet
+          )
+        }
+      }
+
       // Search Field
       item {
         OutlinedTextField(
@@ -196,7 +235,7 @@ fun TransactionsScreen(
           horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
           FilterPill(
-            title = "Tất cả (${uiState.filteredTransactions.size})",
+            title = "Tất cả (${uiState.allTypesCount})",
             isSelected = uiState.filterType == null,
             onClick = { onFilterTypeChanged(null) },
             modifier = Modifier.weight(1f)
@@ -232,7 +271,8 @@ fun TransactionsScreen(
             )
           }
 
-          items(CategoryConstants.ALL_CATEGORIES) { cat ->
+          // Danh mục chuyển tiền giữa ví không phải thu/chi thật -> không đưa vào bộ lọc
+          items(CategoryConstants.ALL_CATEGORIES.filter { cat -> CategoryConstants.TRANSFER_CATEGORIES.none { it.name == cat.name } }) { cat ->
             FilterChip(
               text = CategoryConstants.displayName(cat.name),
               isSelected = uiState.filterCategory == cat.name,
@@ -287,7 +327,9 @@ fun TransactionsScreen(
           TransactionDetailedCard(
             transaction = tx,
             onEdit = { onEditTransactionClicked(tx) },
-            onDelete = { transactionToDelete = tx }
+            onDelete = { transactionToDelete = tx },
+            walletName = if (showWalletTag) uiState.walletName(tx.walletId) else null,
+            walletColorIndex = walletColorIndexById[tx.walletId] ?: 0
           )
         }
       }
@@ -316,8 +358,17 @@ fun TransactionsScreen(
   transactionToDelete?.let { tx ->
     AlertDialog(
       onDismissRequest = { transactionToDelete = null },
-      title = { Text("Xoá giao dịch") },
-      text = { Text("Bạn có chắc muốn xoá giao dịch \"${tx.title}\" (${CurrencyUtils.formatCurrency(tx.amount)})?") },
+      title = { Text(if (tx.isTransfer) "Xoá lần chuyển tiền" else "Xoá giao dịch") },
+      text = {
+        Text(
+          if (tx.isTransfer) {
+            "Xoá lần chuyển tiền \"${tx.title}\" (${CurrencyUtils.formatCurrency(tx.amount)})? " +
+              "Cả hai vế (ví chuyển đi và ví nhận) sẽ bị xoá."
+          } else {
+            "Bạn có chắc muốn xoá giao dịch \"${tx.title}\" (${CurrencyUtils.formatCurrency(tx.amount)})?"
+          }
+        )
+      },
       confirmButton = {
         TextButton(
           onClick = {
@@ -395,10 +446,16 @@ fun TransactionDetailedCard(
   transaction: TransactionEntity,
   onEdit: () -> Unit,
   onDelete: () -> Unit,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  /** Khác null -> hiện nhãn ví (dùng khi xem "Tất cả ví"). */
+  walletName: String? = null,
+  walletColorIndex: Int = 0
 ) {
   val catInfo = CategoryConstants.getCategoryInfo(transaction.category)
   val isExpense = transaction.type == TransactionType.EXPENSE
+  val isTransfer = transaction.isTransfer
+  val iconColor = if (isTransfer) MaterialTheme.colorScheme.onSurfaceVariant else catInfo.color
+  val icon = if (isTransfer) Icons.Default.SwapHoriz else catInfo.icon
 
   Card(
     modifier = modifier
@@ -418,13 +475,13 @@ fun TransactionDetailedCard(
           modifier = Modifier
             .size(40.dp)
             .clip(CircleShape)
-            .background(catInfo.color.copy(alpha = 0.15f)),
+            .background(iconColor.copy(alpha = 0.15f)),
           contentAlignment = Alignment.Center
         ) {
           Icon(
-            imageVector = catInfo.icon,
+            imageVector = icon,
             contentDescription = CategoryConstants.displayName(catInfo.name),
-            tint = catInfo.color,
+            tint = iconColor,
             modifier = Modifier.size(20.dp)
           )
         }
@@ -446,8 +503,16 @@ fun TransactionDetailedCard(
           )
         }
 
-        val amountPrefix = if (isExpense) "-" else "+"
-        val amountColor = if (isExpense) ExpenseRed else IncomeGreen
+        val amountPrefix = when {
+          isTransfer -> "⇄ "
+          isExpense -> "-"
+          else -> "+"
+        }
+        val amountColor = when {
+          isTransfer -> MaterialTheme.colorScheme.onSurfaceVariant
+          isExpense -> ExpenseRed
+          else -> IncomeGreen
+        }
         Text(
           text = amountPrefix + CurrencyUtils.formatCurrency(transaction.amount),
           fontSize = 16.sp,
@@ -480,28 +545,63 @@ fun TransactionDetailedCard(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
       ) {
-        Box(
-          modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(horizontal = 8.dp, vertical = 3.dp)
+        Row(
+          modifier = Modifier.weight(1f),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalAlignment = Alignment.CenterVertically
         ) {
-          Text(
-            text = CategoryConstants.displayName(transaction.paymentMethod),
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-          )
+          Box(
+            modifier = Modifier
+              .clip(RoundedCornerShape(6.dp))
+              .background(MaterialTheme.colorScheme.surfaceVariant)
+              .padding(horizontal = 8.dp, vertical = 3.dp)
+          ) {
+            Text(
+              text = CategoryConstants.displayName(transaction.paymentMethod),
+              fontSize = 10.sp,
+              fontWeight = FontWeight.Medium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+          }
+
+          if (walletName != null) {
+            Row(
+              modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Box(
+                modifier = Modifier
+                  .size(8.dp)
+                  .clip(CircleShape)
+                  .background(walletColor(walletColorIndex))
+              )
+              Spacer(modifier = Modifier.width(4.dp))
+              Text(
+                text = walletName,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+          }
         }
 
         Row {
-          IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
-            Icon(
-              imageVector = Icons.Default.Edit,
-              contentDescription = "Sửa",
-              tint = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.size(16.dp)
-            )
+          // Chuyển tiền giữa ví không sửa được bằng form giao dịch thường (chỉ xoá cả hai vế)
+          if (!isTransfer) {
+            IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
+              Icon(
+                imageVector = Icons.Default.Edit,
+                contentDescription = "Sửa",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp)
+              )
+            }
           }
           IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
             Icon(

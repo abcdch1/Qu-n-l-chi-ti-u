@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +21,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -34,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,33 +48,43 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AlertSeverity
 import com.example.data.model.BudgetAlert
 import com.example.data.model.BudgetEntity
+import com.example.data.model.WalletEntity
 import com.example.ui.FinanceUiState
+import com.example.ui.WalletBudgetGroup
+import com.example.ui.components.WalletSelector
+import com.example.ui.components.walletColor
 import com.example.ui.theme.AlertDangerBg
 import com.example.ui.theme.AlertDangerRed
 import com.example.ui.theme.AlertSafeBg
 import com.example.ui.theme.AlertSafeGreen
 import com.example.ui.theme.AlertWarningAmber
 import com.example.ui.theme.AlertWarningBg
+import com.example.util.BudgetPeriodUtils
 import com.example.util.CategoryConstants
 import com.example.util.CurrencyUtils
 
 @Composable
 fun BudgetsScreen(
   uiState: FinanceUiState,
-  onAddBudgetClicked: () -> Unit,
+  onAddBudgetClicked: (walletId: Long) -> Unit,
   onEditBudgetClicked: (BudgetEntity) -> Unit,
   onResetDemoData: () -> Unit,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  onSelectWallet: (Long?) -> Unit = {}
 ) {
   val activeAlertsCount = uiState.activeAlerts.size
   val hasCritical = uiState.activeAlerts.any { it.severity == AlertSeverity.EXCEEDED }
   val exceededCount = uiState.activeAlerts.count { it.severity == AlertSeverity.EXCEEDED }
   var showResetConfirm by remember { mutableStateOf(false) }
+  val defaultAddWalletId: Long = uiState.selectedWalletId
+    ?: uiState.budgetGroups.firstOrNull()?.wallet?.id
+    ?: WalletEntity.DEFAULT_WALLET_ID
 
   if (showResetConfirm) {
     AlertDialog(
@@ -115,14 +125,14 @@ fun BudgetsScreen(
         .padding(horizontal = 16.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-      item {
+      item(key = "budgets_header") {
         Spacer(modifier = Modifier.height(4.dp))
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically
         ) {
-          Column {
+          Column(modifier = Modifier.weight(1f)) {
             Text(
               text = "Ngân sách & Cảnh báo",
               fontSize = 22.sp,
@@ -130,7 +140,7 @@ fun BudgetsScreen(
               color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-              text = "Tự động theo dõi hạn mức chi tiêu",
+              text = "Mỗi ví có hạn mức và chu kỳ riêng",
               fontSize = 13.sp,
               color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -147,10 +157,18 @@ fun BudgetsScreen(
             Text("Dữ liệu mẫu", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
           }
         }
+        if (uiState.wallets.isNotEmpty()) {
+          Spacer(modifier = Modifier.height(10.dp))
+          WalletSelector(
+            wallets = uiState.wallets,
+            selectedWalletId = uiState.selectedWalletId,
+            onSelect = onSelectWallet
+          )
+        }
       }
 
-      // Automated Engine Status Header Card
-      item {
+      // Trạng thái chung của mọi ngân sách đang hiển thị
+      item(key = "budget_engine_status") {
         val statusBg = when {
           hasCritical -> AlertDangerBg
           activeAlertsCount > 0 -> AlertWarningBg
@@ -173,8 +191,8 @@ fun BudgetsScreen(
         }
         val statusSubtitle = when {
           hasCritical -> "Nên xem lại ngay. Chi tiêu đã vượt hạn mức đã đặt."
-          activeAlertsCount > 0 -> "Đã chạm ngưỡng cảnh báo. Xem dự báo chi tiêu cuối tháng bên dưới."
-          else -> "Tốc độ chi tiêu hiện tại phù hợp với mục tiêu của tháng."
+          activeAlertsCount > 0 -> "Đã chạm ngưỡng cảnh báo. Xem dự báo chi tiêu cuối chu kỳ bên dưới."
+          else -> "Tốc độ chi tiêu hiện tại phù hợp với mục tiêu của chu kỳ này."
         }
 
         Card(
@@ -228,85 +246,106 @@ fun BudgetsScreen(
         }
       }
 
-      // Overall Monthly Budget Card
-      uiState.overallAlert?.let { overall ->
-        item {
-          OverallBudgetCard(
-            alert = overall,
-            onEdit = {
-              uiState.overallBudget?.let { onEditBudgetClicked(it) }
-            }
+      if (uiState.budgetGroups.isEmpty()) {
+        item(key = "no_wallet_groups") {
+          EmptyBudgetCard(
+            text = "Chưa có ví nào để đặt ngân sách",
+            buttonText = "Đặt ngân sách",
+            onClick = { onAddBudgetClicked(defaultAddWalletId) }
           )
         }
       }
 
-      // Category Budgets Header
-      item {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          Text(
-            text = "Ngân sách theo danh mục (${uiState.categoryAlerts.size})",
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
-          )
-        }
-      }
+      // Mỗi ví một nhóm ngân sách, tính theo chu kỳ hiện tại của ví đó
+      uiState.budgetGroups.forEach { group ->
+        val walletId = group.wallet.id
 
-      // Category Budget Cards
-      if (uiState.categoryAlerts.isEmpty()) {
-        item {
-          Card(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(vertical = 20.dp),
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-          ) {
-            Column(
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(24.dp),
-              horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-              Text(
-                text = "Chưa thiết lập ngân sách cho danh mục nào",
-                fontSize = 14.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-              )
-              Spacer(modifier = Modifier.height(10.dp))
-              Button(
-                onClick = onAddBudgetClicked,
-                shape = RoundedCornerShape(10.dp)
-              ) {
-                Text("Đặt ngân sách đầu tiên")
-              }
-            }
+        item(key = "group_header_$walletId") {
+          WalletBudgetGroupHeader(group = group)
+        }
+
+        val overallAlert = group.overallAlert
+        val overallBudget = group.overallBudget
+        if (overallAlert != null) {
+          item(key = "group_overall_$walletId") {
+            OverallBudgetCard(
+              alert = overallAlert,
+              onEdit = { overallBudget?.let { onEditBudgetClicked(it) } }
+            )
           }
         }
-      } else {
-        items(uiState.categoryAlerts, key = { it.category }) { alert ->
-          val budgetEntity = uiState.budgets.find { it.category == alert.category }
-          CategoryBudgetCard(
-            alert = alert,
-            onEdit = {
-              budgetEntity?.let { onEditBudgetClicked(it) }
+
+        if (group.categoryAlerts.isNotEmpty()) {
+          item(key = "group_cat_header_$walletId") {
+            Text(
+              text = "Ngân sách theo danh mục (${group.categoryAlerts.size})",
+              fontSize = 15.sp,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onSurface
+            )
+          }
+          items(group.categoryAlerts, key = { "group_cat_${walletId}_${it.category}" }) { alert ->
+            val budgetEntity = group.budgets.find { it.category.equals(alert.category, ignoreCase = true) }
+            CategoryBudgetCard(
+              alert = alert,
+              onEdit = { budgetEntity?.let { onEditBudgetClicked(it) } }
+            )
+          }
+        }
+
+        // Ngân sách đã tắt cảnh báo (không có trong danh sách cảnh báo) vẫn cho phép sửa
+        val inactiveBudgets = group.budgets.filter { !it.isAlertEnabled || it.monthlyLimit <= 0 }
+        if (inactiveBudgets.isNotEmpty()) {
+          items(inactiveBudgets, key = { "group_inactive_${walletId}_${it.id}" }) { budget ->
+            val spent = if (CategoryConstants.isOverall(budget.category)) {
+              group.categorySpend.values.sum()
+            } else {
+              group.categorySpend.entries
+                .filter { it.key.equals(budget.category, ignoreCase = true) }
+                .sumOf { it.value }
             }
-          )
+            InactiveBudgetRow(
+              budget = budget,
+              spent = spent,
+              onEdit = { onEditBudgetClicked(budget) }
+            )
+          }
+        }
+
+        if (group.budgets.isEmpty()) {
+          item(key = "group_empty_$walletId") {
+            Text(
+              text = "Chưa đặt ngân sách cho ví này",
+              fontSize = 13.sp,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(horizontal = 4.dp)
+            )
+          }
+        }
+
+        item(key = "group_add_$walletId") {
+          OutlinedButton(
+            onClick = { onAddBudgetClicked(walletId) },
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("btn_add_budget_wallet_$walletId")
+          ) {
+            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Thêm ngân sách cho ví này")
+          }
         }
       }
 
-      item {
+      item(key = "budgets_bottom_spacer") {
         Spacer(modifier = Modifier.height(88.dp))
       }
     }
 
     // Add Budget Floating Action Button
     FloatingActionButton(
-      onClick = onAddBudgetClicked,
+      onClick = { onAddBudgetClicked(defaultAddWalletId) },
       modifier = Modifier
         .align(Alignment.BottomEnd)
         .padding(end = 20.dp, bottom = 80.dp)
@@ -316,6 +355,153 @@ fun BudgetsScreen(
       shape = RoundedCornerShape(16.dp)
     ) {
       Icon(Icons.Default.Add, contentDescription = "Thêm ngân sách")
+    }
+  }
+}
+
+/** Tiêu đề nhóm: màu + tên ví, chu kỳ hiện tại và trạng thái chu kỳ. */
+@Composable
+private fun WalletBudgetGroupHeader(
+  group: WalletBudgetGroup,
+  modifier: Modifier = Modifier
+) {
+  val period = group.period
+  val statusText = when {
+    period.isNotStarted -> "Chưa bắt đầu"
+    period.isFinished -> "Đã kết thúc"
+    else -> "Còn ${period.remainingDays} ngày"
+  }
+  val statusColor = when {
+    period.isNotStarted -> MaterialTheme.colorScheme.onSurfaceVariant
+    period.isFinished -> AlertDangerRed
+    else -> MaterialTheme.colorScheme.primary
+  }
+
+  Column(
+    modifier = modifier
+      .fillMaxWidth()
+      .padding(top = 8.dp)
+      .testTag("budget_group_header_${group.wallet.id}")
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Box(
+        modifier = Modifier
+          .size(12.dp)
+          .clip(CircleShape)
+          .background(walletColor(group.wallet.colorIndex))
+      )
+      Spacer(modifier = Modifier.width(8.dp))
+      Text(
+        text = group.wallet.name,
+        fontSize = 17.sp,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f)
+      )
+      Text(
+        text = statusText,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = statusColor
+      )
+    }
+    Spacer(modifier = Modifier.height(6.dp))
+    Box(
+      modifier = Modifier
+        .clip(RoundedCornerShape(8.dp))
+        .background(MaterialTheme.colorScheme.surfaceVariant)
+        .padding(horizontal = 8.dp, vertical = 4.dp)
+    ) {
+      Text(
+        text = BudgetPeriodUtils.periodLabelOf(group.wallet.period) + " • " + period.label,
+        fontSize = 11.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+      )
+    }
+  }
+}
+
+@Composable
+private fun EmptyBudgetCard(
+  text: String,
+  buttonText: String,
+  onClick: () -> Unit
+) {
+  Card(
+    modifier = Modifier.fillMaxWidth(),
+    shape = RoundedCornerShape(14.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(24.dp),
+      horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+      Text(
+        text = text,
+        fontSize = 14.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+      )
+      Spacer(modifier = Modifier.height(10.dp))
+      Button(onClick = onClick, shape = RoundedCornerShape(10.dp)) {
+        Text(buttonText)
+      }
+    }
+  }
+}
+
+/** Ngân sách đã tắt cảnh báo: chỉ hiện số đã chi / hạn mức và nút sửa. */
+@Composable
+private fun InactiveBudgetRow(
+  budget: BudgetEntity,
+  spent: Double,
+  onEdit: () -> Unit
+) {
+  Card(
+    modifier = Modifier.fillMaxWidth(),
+    shape = RoundedCornerShape(14.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+  ) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 14.dp, vertical = 10.dp),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Icon(
+        imageVector = Icons.Default.NotificationsOff,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.size(18.dp)
+      )
+      Spacer(modifier = Modifier.width(10.dp))
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = CategoryConstants.displayName(budget.category) + " (đã tắt cảnh báo)",
+          fontSize = 13.sp,
+          fontWeight = FontWeight.SemiBold,
+          color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+          text = "Đã chi ${CurrencyUtils.formatCurrency(spent)} / ${CurrencyUtils.formatCurrency(budget.monthlyLimit)}",
+          fontSize = 11.sp,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+      }
+      IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
+        Icon(
+          imageVector = Icons.Default.Edit,
+          contentDescription = "Sửa ngân sách",
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.size(15.dp)
+        )
+      }
     }
   }
 }
@@ -352,7 +538,7 @@ fun OverallBudgetCard(
       ) {
         Column {
           Text(
-            text = CategoryConstants.displayName(CategoryConstants.OVERALL) + " tháng này",
+            text = CategoryConstants.displayName(CategoryConstants.OVERALL) + " chu kỳ này",
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface
@@ -420,7 +606,7 @@ fun OverallBudgetCard(
       ) {
         Column {
           Text(
-            text = "Dự báo cuối tháng",
+            text = "Dự báo cuối chu kỳ",
             fontSize = 10.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
           )
@@ -613,7 +799,7 @@ fun CategoryBudgetCard(
         horizontalArrangement = Arrangement.SpaceBetween
       ) {
         Text(
-          text = "Dự báo cuối tháng: ${CurrencyUtils.formatCompact(alert.projectedMonthEndSpend)}",
+          text = "Dự báo cuối chu kỳ: ${CurrencyUtils.formatCompact(alert.projectedMonthEndSpend)}",
           fontSize = 10.sp,
           color = MaterialTheme.colorScheme.onSurfaceVariant
         )

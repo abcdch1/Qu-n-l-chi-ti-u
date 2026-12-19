@@ -1,6 +1,8 @@
 package com.example
 
 import com.example.data.remote.GoogleSheetScriptTemplate
+import com.example.data.remote.GoogleSheetSyncManager
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,5 +22,21 @@ class AppsScriptSyncTest {
       GoogleSheetScriptTemplate.APPS_SCRIPT_CODE.trim(),
       file!!.readText().trim()
     )
+  }
+
+  @Test
+  fun scriptRejectsRequestsWithoutTheSecretKey() {
+    val code = GoogleSheetScriptTemplate.APPS_SCRIPT_CODE
+    assertTrue(code.contains("function checkKey(key)"))
+    assertTrue(code.contains("checkKey(e && e.parameter && e.parameter.key)"))
+    assertTrue(code.contains("checkKey(payload.key)"))
+  }
+
+  @Test
+  fun generatedKeysAreReadableAndRandom() {
+    val a = GoogleSheetSyncManager.generateKey()
+    val b = GoogleSheetSyncManager.generateKey()
+    assertTrue(a, Regex("^[A-HJ-NP-Z2-9]{4}(-[A-HJ-NP-Z2-9]{4}){4}$").matches(a))
+    assertNotEquals(a, b)
   }
 }
